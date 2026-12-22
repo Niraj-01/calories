@@ -4,7 +4,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import LoginPage from "@/src/components/LoginPage";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { getUserSettings } from "@/src/services/firestoreService";
+import { getSettings } from "@/src/services/store";
 import OnboardingFlow from "@/src/components/OnboardingFlow";
 
 const loadHomePage = () => import("@/src/components/HomePage");
@@ -27,8 +27,8 @@ export default function Page() {
         setLoadingSettings(true);
         // Nobody un-onboards, so a goal in the on-device cache settles it with
         // no network wait. Only a first visit on this device asks the server.
-        const cached = await getUserSettings(user.uid, { cache: true });
-        const settings = cached?.calorieGoal ? cached : await getUserSettings(user.uid);
+        const cached = await getSettings(user.uid, { cache: true });
+        const settings = cached?.calorieGoal ? cached : await getSettings(user.uid);
         if (!cancelled) setNeedsOnboarding(!settings.calorieGoal);
       } catch (err) {
         console.warn("Settings load failed", err);

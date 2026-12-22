@@ -1,15 +1,18 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { rescaleItem, totalsFor, SOURCE_DATABASE } from "@/src/services/mealResolver";
+import { rescaleItem } from "@/src/domain/mealParser";
+import { MEALS as MEAL_KEYS, MEAL_LABEL, sumMacros } from "@/src/domain/nutrition";
 import styles from "./MealConfirmCard.module.css";
 
-const MEALS = [
-  { key: "breakfast", label: "Breakfast" },
-  { key: "lunch", label: "Lunch" },
-  { key: "dinner", label: "Dinner" },
-  { key: "snacks", label: "Snacks" },
-];
+const MEALS = MEAL_KEYS.map((key) => ({ key, label: MEAL_LABEL[key] }));
+
+// Where a number came from, in a word the user can act on.
+function origin(item) {
+  if (item.source !== "database") return { tag: "AI", title: "Estimated by AI. Check it looks right.", ai: true };
+  if (item.estimated) return { tag: "Est.", title: `${item.matchedName}: fried, so the oil it soaked up is an estimate`, ai: true };
+  return { tag: "DB", title: `From the food database${item.matchedName ? `: ${item.matchedName}` : ""}`, ai: false };
+}
 
 /**
  * The editable review step between "the AI parsed your sentence" and "it's in
@@ -27,8 +30,11 @@ export default function MealConfirmCard({
   const [items, setItems] = useState(initialItems);
   const [meal, setMeal] = useState(initialMeal);
   const [saving, setSaving] = useState(false);
+  // What's in the grams box mid-edit. Clearing it to type a new number must not
+  // snap it back to the old one.
+  const [typing, setTyping] = useState(null);
 
-  const totals = useMemo(() => totalsFor(items), [items]);
+  const totals = useMemo(() => sumMacros(items), [items]);
 
   const updateGrams = (index, grams) => {
     setItems((prev) =>
@@ -63,19 +69,16 @@ export default function MealConfirmCard({
               <div className={styles.itemHead}>
                 <span className={styles.itemName}>{item.name}</span>
                 <span
-                  className={`${styles.badge} ${
-                    item.source === SOURCE_DATABASE ? styles.badgeDb : styles.badgeAi
-                  }`}
-                  title={
-                    item.source === SOURCE_DATABASE
-                      ? `Nutrition from database${item.matchedName ? `: ${item.matchedName}` : ""}`
-                      : "Estimated by AI — no database match found"
-                  }
+                  className={`${styles.badge} ${origin(item).ai ? styles.badgeAi : styles.badgeDb}`}
+                  title={origin(item).title}
                 >
-                  {item.source === SOURCE_DATABASE ? "DB" : "AI"}
+                  {origin(item).tag}
                 </span>
               </div>
 
+              {item.matchedName && item.matchedName !== item.name && (
+                <div className={styles.matched}>{item.matchedName}</div>
+              )}
               <div className={styles.macros}>
                 <span className={styles.macroP}>P {item.protein}g</span>
                 <span className={styles.macroC}>C {item.carbs}g</span>
@@ -97,8 +100,13 @@ export default function MealConfirmCard({
                     inputMode="numeric"
                     min="1"
                     max="5000"
-                    value={item.grams}
-                    onChange={(e) => updateGrams(index, e.target.value)}
+                    value={typing?.index === index ? typing.text : item.grams}
+                    onChange={(e) => {
+                      setTyping({ index, text: e.target.value });
+                      if (Number(e.target.value) >= 1) updateGrams(index, e.target.value);
+                    }}
+                    onFocus={(e) => e.target.select()}
+                    onBlur={() => setTyping(null)}
                     aria-label={`Portion size for ${item.name} in grams`}
                   />
                   <span className={styles.gramsUnit}>g</span>
@@ -155,7 +163,7 @@ export default function MealConfirmCard({
             {saving ? (
               <span className={styles.btnSpinner} />
             ) : (
-              `Log ${items.length} item${items.length > 1 ? "s" : ""}`
+              `Add to ${MEAL_LABEL[meal] || "log"}`
             )}
           </button>
         </>

@@ -1,0 +1,90 @@
+.box {
+  position: relative;
+  margin-top: 10px;
+}
+
+.box svg {
+  display: block;
+  touch-action: pan-y;
+}
+
+.grid {
+  stroke: var(--border-divider);
+}
+
+.tick {
+  font-size: 11.5px;
+  font-weight: 600;
+  fill: var(--text-secondary);
+}
+
+.bar {
+  fill: var(--accent);
+  transition: opacity 0.12s ease;
+}
+
+.goal {
+  stroke: var(--text-secondary);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.goalText {
+  font-size: 12px;
+  font-weight: 700;
+  fill: var(--text-primary);
+}
+
+.tip {
+  position: absolute;
+  top: -8px;
+  transform: translate(-50%, -60%);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  padding: 9px 13px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--on-ink);
+  background: var(--ink);
+  border-radius: 12px;
+  pointer-events: none;
+}
+
+.tip b {
+  font-size: 14px;
+}
+
+.table summary {
+  padding: 12px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+.table table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: 7px 0;
+  text-align: right;
+  border-top: 1px solid var(--border-divider);
+}
+
+.table th:first-child,
+.table td:first-child {
+  text-align: left;
+}
+
+.table th {
+  font-weight: 700;
+  color: var(--text-secondary);
+}

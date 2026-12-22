@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useAuth } from "@/src/context/AuthContext";
@@ -19,18 +19,5 @@ export default function ChatRoute() {
   }, [user, loading, router]);
 
   if (!user) return null;
-
-  // ChatPage reads ?q= via useSearchParams, which must sit inside a Suspense
-  // boundary in the App Router.
-  return (
-    <Suspense
-      fallback={
-        <div className="loading-screen">
-          <div className="spinner spinner-lg" />
-        </div>
-      }
-    >
-      <ChatPage />
-    </Suspense>
-  );
+  return <ChatPage />;
 }

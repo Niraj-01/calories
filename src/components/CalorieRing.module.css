@@ -1,30 +1,26 @@
 .card {
+  padding: 24px 22px 20px;
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-xl);
-  padding: 26px 24px 22px;
-  box-shadow: var(--shadow-elevated);
-  animation: fadeUp 0.4s ease both;
-}
-
-.ringWrap {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
 }
 
 .ring {
   position: relative;
   width: 200px;
   height: 200px;
+  margin: 0 auto;
 }
 
 .svg {
+  width: 100%;
+  height: 100%;
   transform: rotate(-90deg);
 }
 
 .progress {
-  transition: stroke-dashoffset 1.1s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: stroke-dashoffset 0.9s var(--ease-spring);
 }
 
 .center {
@@ -38,27 +34,29 @@
 
 .left {
   font-family: var(--font-display);
-  font-weight: 800;
   font-size: 48px;
+  font-weight: 800;
   letter-spacing: -0.04em;
-  line-height: 0.9;
-  color: var(--text-primary);
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
 .leftLabel {
-  font-size: 12px;
+  margin-top: 6px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--text-secondary);
-  letter-spacing: 0.04em;
-  margin-top: 5px;
+}
+
+.over {
+  color: var(--over-text);
 }
 
 .stats {
   display: flex;
   align-items: center;
   margin-top: 20px;
-  padding-top: 18px;
+  padding-top: 16px;
   border-top: 1px solid var(--border-divider);
 }
 
@@ -68,40 +66,20 @@
 }
 
 .statLabel {
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--text-secondary);
-  letter-spacing: 0.04em;
 }
-
-.statLabel.food {
-  color: var(--accent);
-}
-
 
 .statVal {
   font-family: var(--font-display);
-  font-weight: 700;
   font-size: 20px;
-  margin-top: 3px;
-  color: var(--text-primary);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .divider {
   width: 1px;
-  height: 34px;
+  height: 30px;
   background: var(--border-divider);
-  flex-shrink: 0;
-}
-
-@keyframes fadeUp {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }

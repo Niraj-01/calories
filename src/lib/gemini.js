@@ -1,50 +1,18 @@
-/**
- * Shared Gemini client helpers.
- * ----------------------------------------------------------------------------
- * The model id used to be hardcoded at four separate call sites, so swapping
- * models meant hunting through the codebase. It lives here now — change
- * GEMINI_MODEL once and every route follows.
- *
- * `generateStructured` asks Gemini for JSON via `responseMimeType` +
- * `responseSchema` rather than the older "return ONLY JSON" prompt trick. The
- * model is then constrained by the decoder itself, so the response is valid
- * JSON matching the schema — no markdown fences to strip, no regex hunting for
- * the outermost braces.
- */
-
-// gemini-3.8-flash: gemini-2.5-flash is closed to newly created API keys (they
-// get a 404), so it can't be relied on. Swap to "gemini-3.5-flash-lite" here if
-// cost ever becomes the binding constraint.
-export const GEMINI_MODEL = "gemini-3.8-flash";
-
-// Overridable so tests can point at a mock server (mirrors analyzeFood.js).
-const BASE_URL =
-  process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com";
+// Change the model here and every route follows.
+export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
 export class GeminiError extends Error {
-  constructor(message, status = 502) {
+  constructor(message, status = 502, code = null) {
     super(message);
     this.name = "GeminiError";
     this.status = status;
+    this.code = code;
   }
 }
 
 /**
- * Call Gemini and get back a parsed object conforming to `schema`.
- *
- * @param {object}   opts
- * @param {string}   opts.apiKey
- * @param {Array}    opts.contents      Gemini `contents` array (roles + parts).
- * @param {object}   opts.schema        OpenAPI-subset response schema.
- * @param {string}   [opts.systemInstruction]
- * @param {number}   [opts.temperature] Defaults to 0.1 — these are extraction
- *                                      tasks, not creative ones.
- * @param {number}   [opts.thinkingBudget] 0 disables thinking tokens, which is
- *                                      the right call for extraction: much
- *                                      faster and materially cheaper.
- * @param {number}   [opts.timeoutMs]
- * @param {string}   [opts.model]
- * @returns {Promise<object>}
+ * Ask Gemini for JSON that matches `schema`. responseSchema constrains the
+ * decoder itself, so there are no markdown fences to strip or braces to hunt.
  */
 export async function generateStructured({
   apiKey,
@@ -56,72 +24,44 @@ export async function generateStructured({
   timeoutMs = 25_000,
   model = GEMINI_MODEL,
 }) {
-  if (!apiKey) {
-    throw new GeminiError("Missing GOOGLE_AI_API_KEY", 500);
-  }
-
-  const body = {
-    contents,
-    generationConfig: {
-      temperature,
-      responseMimeType: "application/json",
-      responseSchema: schema,
-      thinkingConfig: { thinkingBudget },
-    },
-  };
-
-  if (systemInstruction) {
-    body.systemInstruction = { parts: [{ text: systemInstruction }] };
-  }
-
-  // Bound the call so a hung upstream can't hold the route open until the
-  // platform's own (much longer) timeout fires.
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
+  // Read per call so tests can point it at a mock server.
+  const base = process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com";
   let response;
   try {
-    response = await fetch(
-      `${BASE_URL}/v1beta/models/${model}:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      },
-    );
+    response = await fetch(`${base}/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      // The key goes in a header: URLs end up in logs.
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({
+        contents,
+        ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
+        generationConfig: {
+          temperature,
+          responseMimeType: "application/json",
+          responseSchema: schema,
+          thinkingConfig: { thinkingBudget },
+        },
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
   } catch (err) {
-    if (err?.name === "AbortError") {
-      throw new GeminiError("The AI took too long to respond.", 504);
-    }
-    throw new GeminiError("Could not reach the AI service.", 502);
-  } finally {
-    clearTimeout(timer);
-  }
-
-  if (!response.ok) {
-    const errJson = await response.json().catch(() => ({}));
-    const detail = errJson?.error?.message || `Gemini responded ${response.status}`;
-    throw new GeminiError(detail, response.status);
+    if (err?.name === "TimeoutError" || err?.name === "AbortError") throw new GeminiError("Timed out", 504);
+    throw new GeminiError("Could not reach Gemini", 502);
   }
 
   const data = await response.json().catch(() => null);
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-  if (!text) {
-    // Most often a safety block or an empty candidate list.
-    const reason = data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason;
-    throw new GeminiError(
-      reason ? `AI returned no content (${reason}).` : "AI returned no content.",
-      502,
-    );
+  if (!response.ok) {
+    throw new GeminiError(data?.error?.message || `Gemini responded ${response.status}`, response.status);
   }
-
+  const candidate = data?.candidates?.[0];
+  const text = candidate?.content?.parts?.map((p) => p.text || "").join("");
+  if (!text) {
+    const reason = candidate?.finishReason || data?.promptFeedback?.blockReason || "no candidates";
+    throw new GeminiError(`Empty response (${reason})`, 502, "empty");
+  }
   try {
     return JSON.parse(text);
   } catch {
-    // Should be unreachable with responseSchema set, but a malformed body must
-    // surface as a clean error rather than a raw SyntaxError.
-    throw new GeminiError("AI returned malformed JSON.", 502);
+    throw new GeminiError("Malformed JSON", 502, "empty");
   }
 }

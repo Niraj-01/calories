@@ -12,7 +12,7 @@ import { NextResponse } from "next/server";
  *     scripts it emits, so those keep working WITHOUT us ever allowing
  *     `'unsafe-inline'` for scripts.
  *   - `'strict-dynamic'` lets a trusted (nonced) script load further scripts it
- *     trusts (e.g. the dynamically-imported confetti module), while ignoring the
+ *     trusts (lazy-loaded chunks), while ignoring the
  *     host allowlist in modern browsers — so an injected `<script src=evil>` is
  *     still blocked.
  *   - `https:` and `'unsafe-inline'` are listed only as fallbacks for legacy
@@ -50,26 +50,24 @@ const STATIC_PUBLIC_PATHS = new Set(["/privacy"]);
 // change + redeploy reloads the module, which is the correct invalidation point.
 const COMMON_DIRECTIVES = [
   // Styles: CSS Modules/global CSS are external (self). 'unsafe-inline' covers
-  // React inline style attributes and third-party libs (html5-qrcode, recharts)
+  // React inline style attributes and third-party libs (html5-qrcode)
   // that set inline styles. Inline styles cannot execute code, so this is a
   // deliberate, low-risk tradeoff rather than a script-level hole.
   `style-src 'self' 'unsafe-inline'`,
 
-  // Images: own origin, camera captures (blob:/data:), Google avatars, and
-  // Open Food Facts product photos.
-  `img-src 'self' blob: data: https://*.googleusercontent.com https://*.openfoodfacts.org`,
+  // Images: own origin, camera captures (blob:/data:) and Google avatars.
+  `img-src 'self' blob: data: https://*.googleusercontent.com`,
 
   // Fonts are self-hosted by next/font at build time.
   `font-src 'self' data:`,
 
   // Network (fetch/XHR/WebSocket) destinations the app legitimately talks to:
   //   *.googleapis.com  -> Firestore, Firebase Auth (identitytoolkit/securetoken),
-  //                        Firebase Installations, Gemini (generativelanguage)
+  //                        Firebase Installations
   //   wss://*.googleapis.com -> Firestore realtime listeners
   //   accounts.google.com    -> Google Sign-In
-  //   *.openfoodfacts.org    -> food search / barcode lookup
-  //   cdn.jsdelivr.net       -> confetti module fetch
-  `connect-src 'self' https://*.googleapis.com wss://*.googleapis.com https://accounts.google.com https://*.openfoodfacts.org https://cdn.jsdelivr.net${DEV_EMULATOR_ORIGINS}`,
+  // Open Food Facts and Gemini are only ever called from our own API routes.
+  `connect-src 'self' https://*.googleapis.com wss://*.googleapis.com https://accounts.google.com${DEV_EMULATOR_ORIGINS}`,
 
   // Iframes: Firebase Auth uses a hidden iframe on the authDomain plus the
   // Google sign-in surface.
@@ -100,7 +98,7 @@ const STATIC_CSP = `default-src 'self'; script-src 'self' 'unsafe-inline'; ${COM
 // the nonce varies, so the rest is a precomputed constant and the per-request
 // cost is a single string interpolation — no array rebuild/join.
 //   strict-dynamic lets trusted (nonced) scripts pull in what they need (Firebase
-//   SDK chunks, the jsDelivr confetti module). https:/unsafe-inline are legacy
+//   SDK chunks). https:/unsafe-inline are legacy
 //   fallbacks that modern browsers ignore in the presence of the nonce.
 function buildNonceCsp(nonce) {
   return `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https: 'unsafe-inline'; ${COMMON_DIRECTIVES}`;
@@ -144,7 +142,7 @@ export const config = {
   // nonce, and skipping them keeps the middleware off the hot path.
   matcher: [
     {
-      source: "/((?!_next/static|_next/image|favicon.ico).*)",
+      source: "/((?!_next/static|_next/image|favicon.ico|icons/|data/|theme.js|sw.js).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

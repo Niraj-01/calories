@@ -1,17 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/src/context/AuthContext";
+import { dateKey, mealForHour } from "@/src/domain/dates";
+import { buildEntry, sumMacros } from "@/src/domain/nutrition";
 import {
   addChatMessage,
+  addEntries,
   clearChatMessages,
-  dateKey,
   getChatMessages,
-  logFoodItems,
+  getDayEntries,
   updateChatMessage,
-} from "@/src/services/firestoreService";
-import { parseMeal } from "@/src/services/chatLogClient";
+} from "@/src/services/store";
+import { parseMeal } from "@/src/services/mealService";
+import useSettings from "@/src/hooks/useSettings";
 import { useToast } from "@/src/components/Toast";
 import MealConfirmCard from "@/src/components/MealConfirmCard";
 import useSpeechInput from "@/src/hooks/useSpeechInput";
@@ -24,7 +27,8 @@ const HISTORY_TURNS = 8;
 const SUGGESTIONS = [
   "2 rotis, a bowl of dal and a cup of chai",
   "Idli sambar and filter coffee",
-  "Chicken biryani and a glass of buttermilk",
+  "How much protein do I have left today?",
+  "What should I eat for dinner?",
 ];
 
 // Local-only id for a message not yet persisted.
@@ -33,7 +37,6 @@ const tempId = () => `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7
 export default function ChatPage() {
   const { user } = useAuth();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { showToast, toastNode } = useToast();
 
   const [messages, setMessages] = useState([]);
@@ -43,9 +46,19 @@ export default function ChatPage() {
 
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
-  // Guards the ?q= auto-send so React strict-mode's double effect (and any
-  // re-render) can't fire the same prefilled message twice.
-  const autoSentRef = useRef(false);
+
+  const settings = useSettings(user);
+  // Read when asked, not held in state: "what's left?" must reflect the meal
+  // that was logged a second ago.
+  const dayContext = useCallback(async () => {
+    if (!user || !settings) return null;
+    const entries = await getDayEntries(user.uid, dateKey()).catch(() => []);
+    return {
+      goal: { calories: settings.calorieGoal, ...settings.macros },
+      eaten: sumMacros(entries || []),
+      diet: settings.diet,
+    };
+  }, [user, settings]);
 
   const speech = useSpeechInput({
     onResult: (transcript) => setInput(transcript.slice(0, MAX_LENGTH)),
@@ -54,14 +67,19 @@ export default function ChatPage() {
   // ─── Load history ───────────────────────────────────────────────────────
   useEffect(() => {
     let cancelled = false;
-    if (!user) {
-      setLoading(false);
-      return undefined;
-    }
+    if (!user) return undefined;
     (async () => {
       try {
         const history = await getChatMessages(user.uid, 50);
-        if (!cancelled) setMessages(history);
+        // On a slow connection someone can send before this lands, so add to
+        // what's on screen instead of replacing it. The history may already
+        // hold those same messages under their saved ids.
+        if (!cancelled) {
+          setMessages((live) => {
+            const same = (m) => live.some((l) => l.id === m.id || (l.role === m.role && l.text === m.text && String(l.id).startsWith("temp-")));
+            return [...history.filter((m) => !same(m)), ...live];
+          });
+        }
       } catch (err) {
         console.warn("Failed to load chat history:", err);
       } finally {
@@ -107,13 +125,13 @@ export default function ChatPage() {
           .slice(-HISTORY_TURNS)
           .map((m) => ({ role: m.role, text: m.text }));
 
-        const { reply, meal, items } = await parseMeal(user, history);
+        const { reply, meal, items } = await parseMeal(user, history, await dayContext());
 
         const assistant = {
           role: "assistant",
           text: reply,
           items,
-          meal,
+          meal: meal || mealForHour(new Date().getHours()),
           logged: false,
         };
 
@@ -139,25 +157,14 @@ export default function ChatPage() {
         setThinking(false);
       }
     },
-    [messages, thinking, user, speech],
+    [messages, thinking, user, speech, dayContext],
   );
-
-  // ─── Auto-send text handed over from the Today page ──────────────────────
-  useEffect(() => {
-    if (loading || autoSentRef.current || !user) return;
-    const q = searchParams.get("q");
-    if (!q) return;
-    autoSentRef.current = true;
-    // Drop ?q= so a refresh doesn't resend the same sentence.
-    router.replace("/chat");
-    send(q);
-  }, [loading, user, searchParams, router, send]);
 
   // ─── Log a confirmed meal ───────────────────────────────────────────────
   const handleLog = async (msgId, items, meal) => {
     if (!user) return;
     try {
-      await logFoodItems(user.uid, dateKey(), items, meal);
+      await addEntries(user.uid, dateKey(), items.map((i) => buildEntry(i, { meal, grams: i.grams })));
 
       // Freeze the card at exactly what was saved.
       setMessages((prev) =>
@@ -171,12 +178,12 @@ export default function ChatPage() {
 
       const kcal = items.reduce((sum, i) => sum + (i.calories || 0), 0);
       showToast(
-        `Logged ${items.length} item${items.length > 1 ? "s" : ""} · ${kcal} kcal`,
+        `Added ${items.length === 1 ? items[0].name : `${items.length} items`}, ${kcal} kcal`,
         "success",
       );
     } catch (err) {
       console.warn("Failed to log meal:", err);
-      showToast("Couldn't save that — nothing was logged.");
+      showToast("Couldn't save that. Nothing was logged.");
     }
   };
 
@@ -211,8 +218,8 @@ export default function ChatPage() {
           </svg>
         </button>
         <div className={styles.headerTitle}>
-          <h1 className={styles.title}>AI Log</h1>
-          <p className={styles.subtitle}>Tell me what you ate</p>
+          <h1 className={styles.title}>Chat</h1>
+          <p className={styles.subtitle}>Log food or ask about your day</p>
         </div>
         {messages.length > 0 && (
           <button className={styles.clear} onClick={handleClear} aria-label="Clear chat">
@@ -223,8 +230,8 @@ export default function ChatPage() {
         )}
       </header>
 
-      <div className={styles.scroll} ref={scrollRef}>
-        {loading ? (
+      <div className={styles.scroll} ref={scrollRef} role="log" aria-live="polite">
+        {loading && messages.length === 0 ? (
           <div className={styles.center}>
             <div className="spinner spinner-lg" />
           </div>
@@ -235,10 +242,10 @@ export default function ChatPage() {
                 <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
               </svg>
             </div>
-            <h2 className={styles.emptyTitle}>Just say what you ate</h2>
+            <h2 className={styles.emptyTitle}>Say what you ate</h2>
             <p className={styles.emptyText}>
-              Describe your meal in plain words. I&apos;ll work out the portions, calories
-              and macros, then log it.
+              Describe your meal in plain words and check the portions before it&apos;s
+              logged. You can also ask what&apos;s left today or what to eat next.
             </p>
             <div className={styles.suggestions}>
               {SUGGESTIONS.map((s) => (

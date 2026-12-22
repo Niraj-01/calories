@@ -15,7 +15,7 @@ export const metadata = {
 };
 
 const CONTACT_EMAIL = "joblessduo18@gmail.com";
-const LAST_UPDATED = "October 19, 2026";
+const LAST_UPDATED = "December 23, 2026";
 
 export default function PrivacyPolicy() {
   return (
@@ -45,8 +45,8 @@ export default function PrivacyPolicy() {
             </li>
             <li>
               <strong>Body profile.</strong> Details you enter to calculate your
-              goals — age, gender, height, weight, activity level, and weight
-              goal.
+              goals and suggestions — age, sex, height, weight, activity level,
+              weight goal, and whether you eat meat or eggs.
             </li>
             <li>
               <strong>Food logs.</strong> The meals and food entries you record
@@ -54,8 +54,8 @@ export default function PrivacyPolicy() {
             </li>
             <li>
               <strong>Meal photos.</strong> If you use the AI photo-scan feature,
-              the image you provide is processed to identify the food. Photos are
-              used only to return nutrition results for that scan.
+              a reduced copy of the image is sent to Google&rsquo;s Gemini API to
+              identify the food. We don&rsquo;t store the photo.
             </li>
           </ul>
         </section>
@@ -97,6 +97,22 @@ export default function PrivacyPolicy() {
               .
             </li>
             <li>
+              <strong>Google Gemini API</strong> — used when you scan a meal
+              photo, chat with the assistant, or describe a meal the app
+              can&rsquo;t work out on your device. We send the photo or message,
+              recent messages in that chat, the time of day, and your calorie and
+              macro totals and goals with your diet preference. We don&rsquo;t send your name,
+              email, age, height or weight. See the{" "}
+              <a
+                href="https://ai.google.dev/gemini-api/terms"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Gemini API terms
+              </a>
+              .
+            </li>
+            <li>
               <strong>Open Food Facts</strong> — used to look up nutrition data
               from barcodes and food searches. Only the barcode or search term is
               sent; no personal information about you is shared.
@@ -109,9 +125,17 @@ export default function PrivacyPolicy() {
           <p>
             Your data is kept while your account is active. You can delete
             individual food entries at any time within the app.
-            To delete your account and all associated data, email us at{" "}
+            To delete your account and everything in it, open Settings and choose
+            &ldquo;Delete account&rdquo;. This removes your food log, custom
+            foods, saved meals, chat history, settings and sign-in straight away.
+            If you can&rsquo;t get into the app, email us at{" "}
             <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> and we will
-            remove it.
+            do it for you.
+          </p>
+          <p>
+            We keep a daily count of AI requests per account to prevent abuse. It
+            is deleted with your account. If you use the demo, its data stays in
+            your browser and never reaches us.
           </p>
         </section>
 

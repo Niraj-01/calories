@@ -7,7 +7,8 @@
  *   - /_next/static/* (JS, CSS, fonts): cache-first. Next content-hashes these
  *     filenames, so a cached copy can never be stale — repeat visits load the
  *     whole app from disk with no network round trips.
- *   - /icons/*: cache-first, refreshed in the background.
+ *   - /icons/*, /data/* (food list), /theme.js: cache-first, refreshed in the
+ *     background.
  *   - Page navigations: stale-while-revalidate. Every page is the same
  *     client-rendered shell for every user (all data is read from Firestore in
  *     the browser), so the copy from the last visit opens the app instantly —
@@ -15,12 +16,14 @@
  *     fetched in the background for next time. A cached page keeps the CSP
  *     header it was served with, so its nonce still matches its own scripts.
  */
-const CACHE = "calories-v3";
+const CACHE = "calories-v4";
 const PAGES = "calories-pages-v1";
 const PRECACHE = [
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/icon-maskable-512.png",
+  "/data/foods.json",
+  "/theme.js",
 ];
 // Each deploy adds new hashed files; keep the cache from growing forever.
 const MAX_STATIC_ENTRIES = 250;
@@ -141,7 +144,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(cacheFirst(event, { revalidate: false }));
     return;
   }
-  if (url.pathname.startsWith("/icons/")) {
+  if (/^\/(icons|data)\//.test(url.pathname) || url.pathname === "/theme.js") {
     event.respondWith(cacheFirst(event, { revalidate: true }));
     return;
   }

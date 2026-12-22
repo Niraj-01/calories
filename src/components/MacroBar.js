@@ -3,58 +3,44 @@
 import { useEffect, useState } from "react";
 import styles from "./MacroBar.module.css";
 
-export default function MacroBar({ protein = 0, carbs = 0, fat = 0 }) {
-  const [mounted, setMounted] = useState(false);
+const ROWS = [
+  { key: "protein", name: "Protein" },
+  { key: "carbs", name: "Carbs" },
+  { key: "fat", name: "Fat" },
+];
 
+export default function MacroBar({ totals, targets }) {
+  const [mounted, setMounted] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setMounted(true), 60);
     return () => clearTimeout(t);
   }, []);
 
-  const macros = [
-    { name: "Protein", val: protein, goal: 158, color: "var(--accent-protein)", track: "var(--tint-protein)" },
-    { name: "Carbs", val: carbs, goal: 210, color: "var(--accent-carbs)", track: "var(--tint-carbs)" },
-    { name: "Fat", val: fat, goal: 70, color: "var(--accent-fat)", track: "var(--tint-fat)" },
-  ];
-
   return (
-    <div className={styles.card}>
-      <div className={styles.row}>
-        {macros.map((m) => {
-          const r = 29;
-          const circumference = 2 * Math.PI * r;
-          const pct = Math.min((m.val / m.goal) * 100, 100);
-          const offset = circumference * (1 - (mounted ? pct / 100 : 0));
-
-          return (
-            <div key={m.name} className={styles.macroItem}>
-              <div className={styles.ringWrapper}>
-                <svg width="70" height="70" viewBox="0 0 70 70" className={styles.svg}>
-                  <circle cx="35" cy="35" r={r} fill="none" stroke={m.track} strokeWidth="7" />
-                  <circle
-                    cx="35"
-                    cy="35"
-                    r={r}
-                    fill="none"
-                    stroke={m.color}
-                    strokeWidth="7"
-                    strokeLinecap="round"
-                    strokeDasharray={circumference}
-                    strokeDashoffset={offset}
-                    className={styles.progress}
-                  />
-                </svg>
-                <div className={styles.ringCenter}>
-                  <span className={styles.ringVal}>{Math.round(m.val)}</span>
-                  <span className={styles.ringUnit}>g</span>
-                </div>
-              </div>
-              <div className={styles.macroLabel}>{m.name}</div>
-              <div className={styles.macroGoal}>of {m.goal}g</div>
+    <section className={styles.card} aria-label="Macros">
+      {ROWS.map(({ key, name }) => {
+        const val = Math.round(totals[key]);
+        const goal = targets[key];
+        const left = goal - val;
+        return (
+          <div key={key} className={styles.macro}>
+            <div className={styles.name}>{name}</div>
+            <div className={styles.val}>
+              {val}
+              <span className={styles.goal}> / {goal} g</span>
             </div>
-          );
-        })}
-      </div>
-    </div>
+            <div className={styles.track} style={{ background: `var(--tint-${key})` }}>
+              <div
+                className={styles.fill}
+                style={{ background: `var(--accent-${key})`, width: `${mounted ? Math.min((val / Math.max(goal, 1)) * 100, 100) : 0}%` }}
+              />
+            </div>
+            <div className={styles.left} style={{ color: `var(--text-${key})` }}>
+              {left >= 0 ? `${left} g left` : `${-left} g over`}
+            </div>
+          </div>
+        );
+      })}
+    </section>
   );
 }

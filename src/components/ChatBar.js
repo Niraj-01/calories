@@ -4,15 +4,17 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useAuth } from "@/src/context/AuthContext";
-import { parseMeal } from "@/src/services/chatLogClient";
+import { mealForHour } from "@/src/domain/dates";
+import { parseMeal } from "@/src/services/mealService";
+import Icon from "@/src/components/ui/Icon";
 import useSpeechInput from "@/src/hooks/useSpeechInput";
 import styles from "./ChatBar.module.css";
 
 const MAX_LENGTH = 500;
 
-// The confirm card (and the meal resolver it uses) only appears after a parse,
+// The confirm card only appears after a parse,
 // so it stays out of Today's initial bundle. handleSubmit starts loading it
-// alongside the AI request.
+// alongside the parse.
 const loadConfirmCard = () => import("@/src/components/MealConfirmCard");
 const MealConfirmCard = dynamic(loadConfirmCard, { ssr: false });
 
@@ -26,7 +28,7 @@ const MealConfirmCard = dynamic(loadConfirmCard, { ssr: false });
  * `onLog(items, meal)` is HomePage's writer; it owns the entries state, so the
  * totals update the instant the user confirms.
  */
-export default function ChatBar({ onLog }) {
+export default function ChatBar({ onLog, context }) {
   const router = useRouter();
   const { user } = useAuth();
   const [text, setText] = useState("");
@@ -60,10 +62,16 @@ export default function ChatBar({ onLog }) {
     try {
       // Only this sentence — the bar has no transcript, so nothing earlier can
       // be re-parsed and logged twice.
-      const result = await parseMeal(user, [{ role: "user", text: q }]);
+      const result = await parseMeal(user, [{ role: "user", text: q }], context);
       if (result.kind === "meal") {
-        setDraft({ id: Date.now(), items: result.items, meal: result.meal });
+        setDraft({
+          id: Date.now(),
+          items: result.items,
+          meal: result.meal || mealForHour(new Date().getHours()),
+        });
         setText("");
+        // Never drop a food quietly: a missing item reads as "logged".
+        if (result.missed) setNote({ text: result.reply, error: true });
       } else {
         setNote({ text: result.reply, error: false });
       }
@@ -147,10 +155,10 @@ export default function ChatBar({ onLog }) {
       </form>
 
       {note && (
-        <div className={`${styles.note} ${note.error ? styles.noteError : ""}`}>
+        <div role={note.error ? "alert" : "status"} className={`${styles.note} ${note.error ? styles.noteError : ""}`}>
           <span>{note.text}</span>
           <button className={styles.noteClose} onClick={() => setNote(null)} aria-label="Dismiss">
-            ×
+            <Icon name="close" size={14} />
           </button>
         </div>
       )}

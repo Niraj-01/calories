@@ -67,40 +67,40 @@
 .badge {
   flex-shrink: 0;
   padding: 2px 5px;
-  font-size: 9px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.05em;
   border-radius: 5px;
 }
 
 .badgeDb {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-dim);
 }
 
 .badgeAi {
-  color: #9A7B12;
+  color: var(--text-carbs);
   background: var(--tint-carbs);
 }
 
 .macros {
   display: flex;
   gap: 9px;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .macroP {
-  color: var(--accent-protein);
+  color: var(--text-protein);
 }
 
 .macroC {
-  color: var(--accent-carbs);
+  color: var(--text-carbs);
 }
 
 .macroF {
-  color: var(--accent-fat);
+  color: var(--text-fat);
 }
 
 .itemSide {
@@ -145,8 +145,8 @@
 }
 
 .gramsInput {
-  width: 38px;
-  font-size: 12.5px;
+  width: 42px;
+  font-size: 16px;
   font-weight: 700;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -178,10 +178,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   transition: color 0.15s var(--ease-smooth), background 0.15s var(--ease-smooth);
 }
 
@@ -200,10 +200,8 @@
 }
 
 .totalLabel {
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--text-secondary);
 }
 
@@ -225,8 +223,9 @@
 }
 
 .mealChip {
+  min-height: 38px;
   padding: 7px 2px;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--text-secondary);
   background: var(--bg-highest);
@@ -236,7 +235,7 @@
 
 .mealChipActive {
   color: var(--text-inverse);
-  background: var(--accent);
+  background: var(--accent-strong);
 }
 
 /* ─── Log button ─── */
@@ -246,12 +245,12 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 44px;
-  font-size: 14.5px;
+  height: 48px;
+  font-size: 15px;
   font-weight: 800;
   letter-spacing: -0.01em;
   color: var(--text-inverse);
-  background: var(--accent);
+  background: var(--accent-strong);
   border-radius: var(--radius-sm);
   transition: transform 0.15s var(--ease-spring), opacity 0.15s var(--ease-smooth);
 }
@@ -283,5 +282,12 @@
   padding-top: 9px;
   font-size: 12.5px;
   font-weight: 700;
-  color: var(--accent);
+  color: var(--accent-text);
+}
+
+.matched {
+  margin: -2px 0 3px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
 }

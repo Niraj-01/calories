@@ -57,3 +57,7 @@ ds-bundle/
 
 # firebase emulator
 firestore-debug.log
+
+# playwright
+/test-results/
+/playwright-report/

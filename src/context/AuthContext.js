@@ -1,67 +1,100 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
-  onAuthStateChanged,
-  signInWithPopup,
-  getRedirectResult,
   browserPopupRedirectResolver,
+  getRedirectResult,
+  onAuthStateChanged,
+  reauthenticateWithPopup,
+  signInWithPopup,
   signOut as firebaseSignOut,
 } from "firebase/auth";
 import { auth, googleProvider } from "@/src/firebase";
+import { DEMO_UID, resetDemo } from "@/src/services/store";
 
 const AuthContext = createContext(null);
+const DEMO_FLAG = "calo:demo-on";
 
-const signIn = async () => {
+const DEMO_USER = Object.freeze({ uid: DEMO_UID, displayName: "Demo", email: "", isDemo: true });
+
+function demoFlag(value) {
   try {
-    await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
-  } catch (err) {
-    if (
-      err.code === "auth/cancelled-popup-request" ||
-      err.code === "auth/popup-closed-by-user"
-    ) {
-      return; // user dismissed the popup — not an error
+    if (value === undefined) {
+      // A shared link (/?demo=1) opens straight into the demo.
+      if (new URLSearchParams(window.location.search).get("demo") === "1") localStorage.setItem(DEMO_FLAG, "1");
+      return localStorage.getItem(DEMO_FLAG) === "1";
     }
-    console.error("Sign-in error:", err);
-  }
-};
+    if (value) localStorage.setItem(DEMO_FLAG, "1");
+    else localStorage.removeItem(DEMO_FLAG);
+  } catch {}
+  return !!value;
+}
 
-const signOutUser = async () => {
-  try {
-    await firebaseSignOut(auth);
-  } catch (err) {
-    console.error("Sign-out error:", err);
-  }
+const DISMISSED = new Set(["auth/cancelled-popup-request", "auth/popup-closed-by-user", "auth/user-cancelled"]);
+const SIGN_IN_ERRORS = {
+  "auth/popup-blocked": "Your browser blocked the sign-in window. Allow pop-ups for this site and try again.",
+  "auth/network-request-failed": "No connection. Check your internet and try again.",
+  "auth/unauthorized-domain": "Sign-in isn't set up for this web address yet.",
 };
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
+  const [account, setAccount] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [demo, setDemo] = useState(false);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (u) => {
-      setUser(u);
+    if (demoFlag()) {
+      // Storage can only be read after mount: the server has no idea.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDemo(true);
+      setLoading(false);
+    }
+    return onAuthStateChanged(auth, (u) => {
+      setAccount(u);
       setLoading(false);
     });
-    return unsubscribe;
   }, []);
 
-  // Stable value: consumers re-render only when the user or loading changes.
-  const value = useMemo(
-    () => ({ user, loading, signIn, signOut: signOutUser }),
-    [user, loading],
-  );
+  /** Resolves to an error message to show, or null. */
+  const signIn = useCallback(async () => {
+    try {
+      await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
+      demoFlag(false);
+      setDemo(false);
+      return null;
+    } catch (err) {
+      if (DISMISSED.has(err.code)) return null;
+      console.error("Sign-in error:", err);
+      return SIGN_IN_ERRORS[err.code] || "Sign-in didn't work. Try again.";
+    }
+  }, []);
 
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
+  const signOut = useCallback(async () => {
+    demoFlag(false);
+    setDemo(false);
+    await firebaseSignOut(auth).catch((err) => console.error("Sign-out error:", err));
+  }, []);
+
+  const startDemo = useCallback(() => {
+    resetDemo();
+    demoFlag(true);
+    setDemo(true);
+  }, []);
+
+  const reauthenticate = useCallback(async () => {
+    await reauthenticateWithPopup(auth.currentUser, googleProvider, browserPopupRedirectResolver);
+    await auth.currentUser.getIdToken(true);
+  }, []);
+
+  const value = useMemo(
+    () => ({ user: demo ? DEMO_USER : account, loading, signIn, signOut, startDemo, reauthenticate }),
+    [account, demo, loading, signIn, signOut, startDemo, reauthenticate],
   );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-// Auth no longer loads the Google sign-in iframe at start-up (see firebase.js).
-// The login screen calls this to load it in the background, so by the time the
-// user taps "Sign in" the popup can open straight away — mobile Safari blocks
+// firebase.js skips the Google iframe at start-up for speed. The login screen
+// calls this so the popup can open the moment it's tapped: mobile Safari blocks
 // popups that open too long after the tap.
 export function warmUpSignIn() {
   if (!auth) return;

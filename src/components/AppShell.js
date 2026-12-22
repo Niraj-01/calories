@@ -18,18 +18,18 @@ const FULLSCREEN_ROUTES = new Set(["/chat"]);
 const LAZY_SCREENS = [
   () => import("@/src/components/HomePage"),
   () => import("@/src/components/HistoryPage"),
+  () => import("@/src/components/InsightsPage"),
   () => import("@/src/components/MyFoodsPage"),
   () => import("@/src/components/SettingsPage"),
   () => import("@/src/components/ChatPage"),
-  () => import("@/src/components/SearchModal"),
+  () => import("@/src/components/AddSheet"),
+  () => import("@/src/components/PortionSheet"),
+  () => import("@/src/components/NameSheet"),
   () => import("@/src/components/CameraModal"),
-  () => import("@/src/components/BarcodeScannerModal"),
-  () => import("@/src/components/FoodDetailsModal"),
-  () => import("@/src/components/AddFoodModal"),
-  () => import("@/src/components/MealPickerSheet"),
   () => import("@/src/components/MealConfirmCard"),
-  () => import("@/src/services/mealResolver"),
   () => import("html5-qrcode"),
+  // The food list too, so search and meal parsing work offline from day one.
+  () => import("@/src/services/foodIndex").then((m) => m.loadFoods()),
 ];
 
 function whenIdle(fn) {
@@ -56,7 +56,7 @@ function Shell({ children }) {
     return (
       <div className="loading-screen">
         <div className="spinner spinner-lg" />
-        <span className="app-name">CALORIES</span>
+        <span className="app-name">Calories</span>
       </div>
     );
   }

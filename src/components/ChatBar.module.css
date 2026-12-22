@@ -21,17 +21,16 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .input {
   flex: 1;
   min-width: 0;
   padding: 10px 0;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--text-primary);
-  letter-spacing: -0.011em;
 }
 
 .input::placeholder {
@@ -44,17 +43,17 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   background: var(--bg-highest);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   transition: background 0.2s var(--ease-smooth), color 0.2s var(--ease-smooth),
     transform 0.15s var(--ease-spring);
 }
 
 .sendActive {
-  background: var(--accent);
+  background: var(--accent-strong);
   color: var(--text-inverse);
 }
 

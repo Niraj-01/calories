@@ -1,252 +1,160 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { setUserSettings } from "@/src/services/firestoreService";
+import { useEffect, useRef, useState } from "react";
+import { ACTIVITY, calorieTarget, defaultSplit, macroTargets, normalizeSettings, serializeSettings } from "@/src/domain/goals";
+import { saveSettings } from "@/src/services/store";
+import Icon from "@/src/components/ui/Icon";
 import styles from "./OnboardingFlow.module.css";
 
-const goals = [
-  { key: "lose", title: "Lose weight", desc: "Calorie deficit with protein focus" },
-  { key: "maintain", title: "Maintain", desc: "Keep energy steady" },
-  { key: "gain", title: "Gain muscle", desc: "Slight surplus to build" },
+const GOALS = [
+  { key: "lose", title: "Lose weight", desc: "A steady deficit with extra protein" },
+  { key: "maintain", title: "Stay where I am", desc: "Eat about what you burn" },
+  { key: "gain", title: "Gain muscle", desc: "A small surplus to build on" },
 ];
-
-const activityLevels = [
-  { key: "sedentary", title: "Sedentary", desc: "Desk job, little exercise", factor: 1.2 },
-  { key: "light", title: "Light", desc: "1-3 workouts/week", factor: 1.375 },
-  { key: "moderate", title: "Moderate", desc: "3-5 workouts/week", factor: 1.55 },
-  { key: "active", title: "Active", desc: "6+ workouts/week", factor: 1.725 },
+const DIETS = [
+  { key: "any", title: "Everything" },
+  { key: "egg", title: "Vegetarian, with eggs" },
+  { key: "veg", title: "Vegetarian" },
 ];
+const TITLES = ["What's your goal?", "A bit about you", "How active are you?", "What do you eat?", "Your daily plan"];
+const between = (v, lo, hi) => Number(v) >= lo && Number(v) <= hi;
 
-function estimateTDEE({ weight, height, age, gender, activity }) {
-  if (!weight || !height || !age) return 2000;
-  const w = weight;
-  const h = height;
-  const a = age;
-  const bmr =
-    gender === "female"
-      ? 447.593 + 9.247 * w + 3.098 * h - 4.330 * a
-      : 88.362 + 13.397 * w + 4.799 * h - 5.677 * a;
-  const factor = activityLevels.find((x) => x.key === activity)?.factor || 1.2;
-  return Math.round(bmr * factor);
-}
-
-function macroSplit(goal) {
-  if (goal === "gain") return { proteinPct: 0.25, carbsPct: 0.45, fatPct: 0.3 };
-  if (goal === "lose") return { proteinPct: 0.3, carbsPct: 0.4, fatPct: 0.3 };
-  return { proteinPct: 0.25, carbsPct: 0.45, fatPct: 0.3 };
+function Choices({ options, value, onPick }) {
+  return (
+    <div className={styles.choices}>
+      {options.map((o) => (
+        <button key={o.key} type="button" className={styles.choice} aria-pressed={value === o.key} onClick={() => onPick(o.key)}>
+          <span>
+            <b>{o.title}</b>
+            {o.desc && <small>{o.desc}</small>}
+          </span>
+          {value === o.key && <Icon name="check" size={20} width={2.6} />}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export default function OnboardingFlow({ user, onComplete }) {
   const [step, setStep] = useState(0);
-  const [goal, setGoal] = useState("lose");
-  const [gender, setGender] = useState("male");
-  const [age, setAge] = useState("28");
-  const [height, setHeight] = useState("170");
-  const [weight, setWeight] = useState("70");
-  const [activity, setActivity] = useState("light");
+  // Body details start empty: made-up defaults look like an answer, and people
+  // tap straight past them to a wrong goal.
+  const [a, setA] = useState({ weightGoal: null, gender: null, age: "", height: "", weight: "", activity: null, diet: null });
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const title = useRef(null);
+  const set = (k) => (v) => setA((prev) => ({ ...prev, [k]: v }));
 
-  const tdee = useMemo(
-    () => estimateTDEE({ weight: parseFloat(weight) || 70, height: parseInt(height) || 170, age: parseInt(age) || 28, gender, activity }),
-    [weight, height, age, gender, activity],
-  );
+  useEffect(() => {
+    title.current?.focus();
+  }, [step]);
 
-  const targetCals = useMemo(() => {
-    const delta = goal === "lose" ? -400 : goal === "gain" ? 250 : 0;
-    return Math.max(1200, tdee + delta);
-  }, [tdee, goal]);
+  const profile = {
+    weightGoal: a.weightGoal,
+    gender: a.gender,
+    age: Number(a.age),
+    height: Number(a.height),
+    weight: Number(a.weight),
+    activityLevel: ACTIVITY.find((x) => x.key === a.activity)?.value,
+  };
+  const ok = [
+    !!a.weightGoal,
+    !!a.gender && between(a.age, 13, 100) && between(a.height, 100, 230) && between(a.weight, 25, 300),
+    !!a.activity,
+    !!a.diet,
+    true,
+  ][step];
+  const target = step === 4 ? calorieTarget(profile) : null;
+  const split = defaultSplit(a.weightGoal);
+  const macros = target && macroTargets(target.calories, split);
 
-  const macros = useMemo(() => {
-    const { proteinPct, carbsPct, fatPct } = macroSplit(goal);
-    const cal = targetCals;
-    const protein = Math.round((cal * proteinPct) / 4);
-    const carbs = Math.round((cal * carbsPct) / 4);
-    const fat = Math.round((cal * fatPct) / 9);
-    return { protein, carbs, fat };
-  }, [targetCals, goal]);
-
-  const handleSave = async () => {
-    if (!user) return;
+  const save = async (settings) => {
     setSaving(true);
+    setError(null);
     try {
-      await setUserSettings(user.uid, {
-        goal,
-        gender,
-        age: parseInt(age) || 28,
-        height: parseInt(height) || 170,
-        weight: parseFloat(weight) || 70,
-        activity,
-        calorieGoal: targetCals,
-        macroProtein: macros.protein,
-        macroCarbs: macros.carbs,
-        macroFat: macros.fat,
-      });
-      onComplete?.();
+      await saveSettings(user.uid, settings);
+      onComplete();
     } catch (err) {
       console.warn("Onboarding save failed", err);
-    } finally {
+      setError("Couldn't save your plan. Check your connection and try again.");
       setSaving(false);
     }
   };
+  const name = user.displayName?.split(" ")[0] || "";
+  const finish = () =>
+    save(serializeSettings(normalizeSettings({ ...profile, displayName: name, diet: a.diet, calorieGoal: target.calories, macroSplit: split, goalMode: "auto" })));
+  const skip = () => save({ displayName: name, calorieGoal: 2000, goalMode: "custom" });
 
-  const steps = [
-    {
-      title: "What's your goal?",
-      content: (
-        <div className={styles.cardGrid}>
-          {goals.map((g) => (
-            <button
-              key={g.key}
-              className={`${styles.card} ${goal === g.key ? styles.cardActive : ""}`}
-              onClick={() => setGoal(g.key)}
-            >
-              <h3>{g.title}</h3>
-              <p>{g.desc}</p>
-            </button>
-          ))}
-        </div>
-      ),
-    },
-    {
-      title: "Gender & Age",
-      content: (
-        <div className={styles.splitRow}>
-          <div className={styles.cardGridTwo}>
-            {["male", "female"].map((g) => (
-              <button
-                key={g}
-                className={`${styles.card} ${gender === g ? styles.cardActive : ""}`}
-                onClick={() => setGender(g)}
-              >
-                <h3 style={{ textTransform: "capitalize" }}>{g}</h3>
-              </button>
-            ))}
-          </div>
-          <div className={styles.field}>
-            <label>Age</label>
-            <input
-              type="number"
-              className={`input ${styles.input}`}
-              min={14}
-              max={90}
-              value={age}
-              onChange={(e) => setAge(e.target.value)}
-            />
-          </div>
-        </div>
-      ),
-    },
-    {
-      title: "Height & Weight",
-      content: (
-        <div className={styles.splitRow}>
-          <div className={styles.field}>
-            <label>Height (cm)</label>
-            <input
-              type="range"
-              min={130}
-              max={210}
-              value={height}
-              onChange={(e) => setHeight(e.target.value)}
-            />
-            <div className={styles.value}>{height} cm</div>
-          </div>
-          <div className={styles.field}>
-            <label>Weight (kg)</label>
-            <input
-              type="number"
-              className={`input ${styles.input}`}
-              min={35}
-              max={200}
-              value={weight}
-              onChange={(e) => setWeight(e.target.value)}
-            />
-          </div>
-        </div>
-      ),
-    },
-    {
-      title: "Activity level",
-      content: (
-        <div className={styles.cardGrid}>
-          {activityLevels.map((a) => (
-            <button
-              key={a.key}
-              className={`${styles.card} ${activity === a.key ? styles.cardActive : ""}`}
-              onClick={() => setActivity(a.key)}
-            >
-              <h3>{a.title}</h3>
-              <p>{a.desc}</p>
-            </button>
-          ))}
-        </div>
-      ),
-    },
-    {
-      title: "Your plan is ready",
-      content: (
-        <div className={styles.summary}>
-          <div className={styles.summaryRow}>
-            <span>Daily calories</span>
-            <strong>{targetCals} kcal</strong>
-          </div>
-          <div className={styles.summaryRow}>
-            <span>Protein</span>
-            <strong>{macros.protein} kcal ({Math.round((macros.protein * 4 * 100) / targetCals)}%)</strong>
-          </div>
-          <div className={styles.summaryRow}>
-            <span>Carbs</span>
-            <strong>{macros.carbs} kcal</strong>
-          </div>
-          <div className={styles.summaryRow}>
-            <span>Fat</span>
-            <strong>{macros.fat} kcal</strong>
-          </div>
-          <p className={styles.validation}>
-            {goal === "lose"
-              ? "This should get you losing ~0.4 kg/week."
-              : goal === "gain"
-                ? "Expect ~0.25 kg/week gain if you train."
-                : "Maintenance plan to keep you steady."}
-          </p>
-        </div>
-      ),
-    },
-  ];
-
-  const next = () => setStep((s) => Math.min(steps.length - 1, s + 1));
-  const back = () => setStep((s) => Math.max(0, s - 1));
+  const input = (k, label, unit) => (
+    <label className={styles.field}>
+      <span>{label}</span>
+      <span className={styles.inputWrap}>
+        <input className="input" type="number" inputMode="decimal" value={a[k]} onChange={(e) => set(k)(e.target.value)} />
+        {unit && <em>{unit}</em>}
+      </span>
+    </label>
+  );
 
   return (
-    <div className={styles.overlay}>
-      <div className={styles.container}>
-        <div className={styles.header}>
-          <div className={styles.progressBar}>
-            <div
-              className={styles.progressFill}
-              style={{ width: `${((step + 1) / steps.length) * 100}%` }}
-            />
-          </div>
-          <h1 className={styles.title}>{steps[step].title}</h1>
+    <main className={styles.wrap} data-fullscreen>
+      <div className={styles.top}>
+        <button type="button" className="icon-btn" onClick={() => setStep((s) => s - 1)} disabled={step === 0} aria-label="Back">
+          <Icon name="left" size={18} />
+        </button>
+        <div className={styles.progress} role="progressbar" aria-valuemin={1} aria-valuemax={5} aria-valuenow={step + 1} aria-label="Setup progress">
+          <span style={{ width: `${((step + 1) / 5) * 100}%` }} />
         </div>
-
-        <div className={styles.body}>{steps[step].content}</div>
-
-        <div className={styles.footer}>
-          <button className={styles.secondary} onClick={back} disabled={step === 0}>
-            Back
-          </button>
-          {step < steps.length - 1 ? (
-            <button className={styles.primary} onClick={next}>
-              Next
-            </button>
-          ) : (
-            <button className={styles.primary} onClick={handleSave} disabled={saving}>
-              {saving ? "Saving..." : "Start tracking"}
-            </button>
-          )}
-        </div>
+        <button type="button" className={styles.skip} onClick={skip} disabled={saving}>Skip</button>
       </div>
-    </div>
+
+      <h1 ref={title} tabIndex={-1} className={styles.title}>{TITLES[step]}</h1>
+
+      <div className={styles.body} key={step}>
+        {step === 0 && <Choices options={GOALS} value={a.weightGoal} onPick={set("weightGoal")} />}
+        {step === 1 && (
+          <>
+            <p className={styles.text}>Used only to work out how much energy your body needs.</p>
+            <div className="segmented" role="group" aria-label="Sex, for the calorie formula">
+              {["male", "female"].map((g) => (
+                <button key={g} type="button" aria-pressed={a.gender === g} onClick={() => set("gender")(g)}>{g === "male" ? "Male" : "Female"}</button>
+              ))}
+            </div>
+            <div className={styles.fields}>
+              {input("age", "Age")}
+              {input("height", "Height", "cm")}
+              {input("weight", "Weight", "kg")}
+            </div>
+          </>
+        )}
+        {step === 2 && <Choices options={ACTIVITY} value={a.activity} onPick={set("activity")} />}
+        {step === 3 && (
+          <>
+            <p className={styles.text}>So suggestions are things you&apos;d actually eat.</p>
+            <Choices options={DIETS} value={a.diet} onPick={set("diet")} />
+          </>
+        )}
+        {step === 4 && (
+          <>
+            <p className={styles.big}>{target.calories.toLocaleString("en-IN")}<small> kcal a day</small></p>
+            <dl className={styles.macros}>
+              {Object.entries(macros).map(([k, v]) => (
+                <div key={k}>
+                  <dt>{k}</dt>
+                  <dd style={{ color: `var(--text-${k})` }}>{v} g</dd>
+                </div>
+              ))}
+            </dl>
+            <p className={styles.text}>
+              You burn roughly {target.tdee.toLocaleString("en-IN")} kcal a day. {target.note || "It's an estimate, so see how a couple of weeks go and adjust it in Settings."}
+            </p>
+          </>
+        )}
+        {error && <p className={styles.error} role="alert">{error}</p>}
+      </div>
+
+      <button type="button" className="btn btn-primary btn-full" disabled={!ok || saving} onClick={() => (step < 4 ? setStep(step + 1) : finish())}>
+        {step < 4 ? "Continue" : saving ? "Saving…" : "Start tracking"}
+      </button>
+    </main>
   );
 }

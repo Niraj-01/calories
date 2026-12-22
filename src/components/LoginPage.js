@@ -1,29 +1,59 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useAuth, warmUpSignIn } from "@/src/context/AuthContext";
 import styles from "./LoginPage.module.css";
 
+// A real example of what the app does, instead of a slogan. Same numbers the
+// app itself gives for this sentence.
+const EXAMPLE = [
+  { name: "Roti", amount: "80 g", kcal: 211 },
+  { name: "Dal", amount: "150 g", kcal: 228 },
+  { name: "Chai", amount: "150 g", kcal: 86 },
+];
+
 export default function LoginPage() {
-  const { signIn } = useAuth();
+  const { signIn, startDemo } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
     warmUpSignIn();
   }, []);
 
   return (
-    <div className={styles.container}>
-      <div className={styles.glow} />
+    <main className={styles.container}>
       <div className={styles.content}>
-        <div className={styles.brand}>
-          <div className={styles.logoIcon}><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg></div>
-          <h1 className={styles.appName}>CALORIES</h1>
-          <p className={styles.tagline}>Track smarter. Eat better.</p>
+        <p className={styles.appName}>Calories</p>
+        <h1 className={styles.title}>Say what you ate. It does the maths.</h1>
+
+        <div className={styles.example} aria-label="Example">
+          <p className={styles.said}>2 rotis, a bowl of dal and chai</p>
+          <ul>
+            {EXAMPLE.map((e) => (
+              <li key={e.name}>
+                <span>{e.name}<small>{e.amount}</small></span>
+                <b>{e.kcal}</b>
+              </li>
+            ))}
+          </ul>
+          <p className={styles.total}><span>Total</span><b>525 kcal</b></p>
         </div>
 
-        <button className={styles.googleBtn} onClick={signIn}>
+        <div className={styles.actions}>
+          <button
+            type="button"
+            className={styles.googleBtn}
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError(await signIn());
+              setBusy(false);
+            }}
+          >
           <svg
-            className={styles.googleIcon}
+            aria-hidden="true"
             viewBox="0 0 24 24"
             width="20"
             height="20"
@@ -45,13 +75,16 @@ export default function LoginPage() {
               d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53Z"
             />
           </svg>
-          Sign in with Google
-        </button>
+            {busy ? "Opening Google…" : "Continue with Google"}
+          </button>
+          <button type="button" className={styles.demoBtn} onClick={startDemo}>Try the demo, no sign-in</button>
+          {error && <p className={styles.error} role="alert">{error}</p>}
+        </div>
 
         <p className={styles.footer}>
-          Your data syncs across devices via Firebase
+          Your log is private to your account. <Link href="/privacy">Privacy policy</Link>
         </p>
       </div>
-    </div>
+    </main>
   );
 }
