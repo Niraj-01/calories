@@ -1,28 +1,30 @@
-import { Plus_Jakarta_Sans, Bricolage_Grotesque } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import ServiceWorkerRegister from "@/src/components/ServiceWorkerRegister";
 
-// NOTE: force-dynamic lives on the (app) route group, not here, so that public
-// static pages (e.g. /privacy) can be statically generated and CDN-cached while
-// the personalized app routes still render per-request for the CSP nonce.
+// force-dynamic lives on the (app) route group, not here, so public pages like
+// /privacy can be prerendered while app routes still get a per-request CSP nonce.
 
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
+// Fonts are in the repo (SIL OFL), so a build never depends on Google Fonts.
+const jakarta = localFont({
+  src: "./fonts/plus-jakarta-sans-latin-wght-normal.woff2",
   variable: "--font-main",
-  weight: ["400", "500", "600", "700", "800"],
+  weight: "200 800",
+  display: "swap",
 });
 
-const bricolage = Bricolage_Grotesque({
-  subsets: ["latin"],
+const bricolage = localFont({
+  src: "./fonts/bricolage-grotesque-latin-wght-normal.woff2",
   variable: "--font-bricolage",
-  weight: ["500", "600", "700", "800"],
+  weight: "200 800",
+  display: "swap",
 });
 
 export const metadata = {
   applicationName: "Calories",
   title: "Calories — Daily Nutrition Tracker",
   description:
-    "A clean, fast personal calorie and macro tracker. Track what fuels you every day.",
+    "Say what you ate, snap it, scan it or search it. A fast calorie and macro tracker that knows Indian food.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
@@ -43,10 +45,8 @@ export function generateViewport() {
   return {
     width: "device-width",
     initialScale: 1,
-    maximumScale: 1,
-    userScalable: false,
     viewportFit: "cover",
-    themeColor: "#FFFFFF",
+    themeColor: "#F6F5F1",
   };
 }
 

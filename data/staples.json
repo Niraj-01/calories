@@ -1,0 +1,32 @@
+{
+  "about": "Everyday Indian foods, curated by hand. These win over every other source. k/p/c/f/b = kcal, protein, carbs, fat, fibre per 100 g as eaten. s = household measures in grams (typical, approximate). d = v veg, e egg, n non-veg.",
+  "foods": [
+    {"id":"ind-1","n":"Chapati","a":["Phulka","Chapathi"],"k":297,"p":9.1,"c":46.4,"f":7.5,"b":4.9,"g":"grain","d":"v","s":[["chapati",40]]},
+    {"id":"ind-2","n":"Roti","a":["Tawa roti","Wheat roti"],"k":264,"p":8.2,"c":50.6,"f":3.7,"b":4.9,"g":"grain","d":"v","s":[["roti",40]]},
+    {"id":"ind-3","n":"Plain rice","a":["Rice","Steamed rice","Boiled rice","Chawal","White rice cooked"],"k":130,"p":2.7,"c":28.2,"f":0.3,"b":0.4,"g":"grain","d":"v","s":[["bowl",150],["cup",150],["plate",250]]},
+    {"id":"ind-4","n":"Jeera rice","k":168,"p":3.1,"c":28.4,"f":4.8,"b":0.6,"g":"grain","d":"v","s":[["bowl",150],["plate",250]]},
+    {"id":"ind-5","n":"Dal tadka","a":["Dal","Dal fry","Toor dal","Arhar dal","Yellow dal","Varan"],"k":152,"p":7.2,"c":18.6,"f":5.2,"b":3.5,"g":"protein","d":"v","s":[["bowl",150]]},
+    {"id":"ind-6","n":"Rajma curry","a":["Rajma","Rajma masala"],"k":140,"p":6.8,"c":19.1,"f":4.0,"b":5.0,"g":"protein","d":"v","s":[["bowl",150]]},
+    {"id":"ind-7","n":"Chole","a":["Chana masala","Chole masala"],"k":164,"p":7.9,"c":21.5,"f":4.7,"b":5.5,"g":"protein","d":"v","s":[["bowl",150]]},
+    {"id":"ind-8","n":"Paneer butter masala","a":["Paneer makhani","Butter paneer"],"k":265,"p":9.4,"c":8.1,"f":21.2,"b":1.2,"g":"protein","d":"v","s":[["bowl",150]]},
+    {"id":"ind-9","n":"Palak paneer","k":186,"p":8.7,"c":7.9,"f":13.4,"b":2.0,"g":"protein","d":"v","s":[["bowl",150]]},
+    {"id":"ind-10","n":"Butter chicken","a":["Murgh makhani"],"k":237,"p":15.6,"c":6.3,"f":16.8,"b":1.0,"g":"protein","d":"n","s":[["bowl",180]]},
+    {"id":"ind-11","n":"Chicken curry","a":["Chicken gravy","Murgh curry"],"k":185,"p":16.4,"c":5.8,"f":10.2,"b":1.0,"g":"protein","d":"n","s":[["bowl",180]]},
+    {"id":"ind-12","n":"Chicken biryani","k":222,"p":10.2,"c":25.9,"f":8.7,"b":1.0,"g":"dish","d":"n","s":[["plate",300],["bowl",200]]},
+    {"id":"ind-13","n":"Veg biryani","a":["Vegetable biryani"],"k":176,"p":4.1,"c":28.6,"f":5.1,"b":2.0,"g":"dish","d":"v","s":[["plate",300],["bowl",200]]},
+    {"id":"ind-14","n":"Idli","a":["Rice idli"],"k":146,"p":4.5,"c":28.0,"f":1.1,"b":1.5,"g":"grain","d":"v","s":[["idli",40]]},
+    {"id":"ind-15","n":"Dosa","a":["Plain dosa","Sada dosa"],"k":184,"p":4.9,"c":30.8,"f":4.2,"b":1.5,"g":"grain","d":"v","s":[["dosa",90]]},
+    {"id":"ind-16","n":"Masala dosa","k":211,"p":5.6,"c":31.4,"f":6.7,"b":2.0,"g":"dish","d":"v","s":[["dosa",150]]},
+    {"id":"ind-17","n":"Poha","a":["Kanda poha","Batata poha"],"k":180,"p":4.0,"c":31.2,"f":4.8,"b":1.5,"g":"dish","d":"v","s":[["plate",180],["bowl",150]]},
+    {"id":"ind-18","n":"Upma","a":["Rava upma"],"k":176,"p":4.7,"c":27.6,"f":5.3,"b":1.8,"g":"dish","d":"v","s":[["plate",180],["bowl",150]]},
+    {"id":"ind-19","n":"Samosa","a":["Aloo samosa"],"k":308,"p":5.0,"c":31.0,"f":18.0,"b":2.5,"g":"snack","d":"v","s":[["samosa",55]]},
+    {"id":"ind-20","n":"Aloo paratha","a":["Aloo parantha"],"k":265,"p":6.1,"c":34.7,"f":10.6,"b":3.0,"g":"grain","d":"v","s":[["paratha",110]]},
+    {"id":"usda-curd","n":"Curd","a":["Dahi","Plain curd","Whole milk yogurt","Yogurt","Yoghurt"],"k":61,"p":3.5,"c":4.7,"f":3.3,"b":0,"g":"dairy","d":"v","s":[["bowl",150],["cup",200],["tablespoon",15]]},
+    {"id":"usda-ghee","n":"Ghee","a":["Clarified butter","Toop"],"k":876,"p":0.3,"c":0,"f":99.5,"b":0,"g":"condiment","d":"v","s":[["teaspoon",5],["tablespoon",14]]},
+    {"id":"usda-oil","n":"Cooking oil","a":["Vegetable oil","Sunflower oil","Oil","Tel"],"k":884,"p":0,"c":0,"f":100,"b":0,"g":"condiment","d":"v","s":[["teaspoon",5],["tablespoon",14]]},
+    {"id":"usda-sugar","n":"Sugar","a":["Cheeni","Shakkar"],"k":387,"p":0,"c":100,"f":0,"b":0,"g":"condiment","d":"v","s":[["teaspoon",4],["tablespoon",12.5]]},
+    {"id":"mix-chai","n":"Chai with milk and sugar","a":["Chai","Tea","Masala chai","Milk tea","Cutting chai","Tea with milk"],"k":57,"p":1.6,"c":7.8,"f":2.2,"b":0,"g":"drink","d":"v","s":[["cup",150],["glass",100]],"note":"per 150 ml cup: 75 ml cow milk + 2 tsp sugar"},
+    {"id":"mix-coffee","n":"Coffee with milk and sugar","a":["Coffee","Filter coffee","Milk coffee","Kaapi"],"k":69,"p":2.2,"c":8.6,"f":3.0,"b":0,"g":"drink","d":"v","s":[["cup",150],["glass",150]],"note":"per 150 ml cup: 100 ml cow milk + 2 tsp sugar"},
+    {"id":"mix-blacktea","n":"Black tea","a":["Tea without milk","Green tea"],"k":1,"p":0,"c":0.3,"f":0,"b":0,"g":"drink","d":"v","s":[["cup",200]]}
+  ]
+}

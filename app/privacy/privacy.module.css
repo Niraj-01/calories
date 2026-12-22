@@ -76,7 +76,7 @@
 }
 
 .section a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
   font-weight: 500;
 }
@@ -89,6 +89,6 @@
   margin-top: 36px;
   padding-top: 20px;
   border-top: 1px solid var(--border-subtle);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: 13px;
 }

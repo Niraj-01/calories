@@ -1,0 +1,204 @@
+.card {
+  margin-bottom: 14px;
+  padding: 18px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.big {
+  font-family: var(--font-display);
+  font-size: 38px;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+}
+
+.big small {
+  font-family: var(--font-text);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--text-secondary);
+}
+
+.sub {
+  margin-top: 2px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.heading {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.hint {
+  margin: 4px 0 18px;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.notes li {
+  position: relative;
+  padding: 13px 0 13px 22px;
+}
+
+.notes li + li {
+  border-top: 1px solid var(--border-divider);
+}
+
+.notes li:last-child {
+  padding-bottom: 0;
+}
+
+.notes li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 20px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent-fat);
+}
+
+.notes .good::before {
+  background: var(--accent);
+}
+
+.notes .warn::before {
+  background: var(--over);
+}
+
+.notes b {
+  font-size: 14.5px;
+}
+
+.notes p {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.splitRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.splitLabel {
+  width: 34px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.split {
+  flex: 1;
+  display: flex;
+  gap: 2px;
+  height: 20px;
+}
+
+.split span:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.split span:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.macros {
+  width: 100%;
+  margin-top: 14px;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.macros th {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.macros th,
+.macros td {
+  padding: 7px 0;
+  text-align: right;
+}
+
+.macros td:first-child {
+  text-align: left;
+  font-weight: 700;
+}
+
+.macros i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 3px;
+}
+
+.topHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.topHead :global(.segmented) > * {
+  min-height: 34px;
+  padding: 0 12px;
+}
+
+.top {
+  counter-reset: none;
+}
+
+.top li {
+  padding: 9px 0;
+}
+
+.topRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.topVal {
+  font-variant-numeric: tabular-nums;
+}
+
+.track {
+  height: 8px;
+  margin: 6px 0 4px;
+}
+
+.track span {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+}
+
+.topMeta {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}

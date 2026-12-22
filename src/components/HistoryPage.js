@@ -1,207 +1,146 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/src/context/AuthContext";
-import {
-  getDayRange,
-  getUserSettings,
-  dateKey,
-} from "@/src/services/firestoreService";
+import { addDays, dateKey, parseKey, relativeDay, shortDate } from "@/src/domain/dates";
+import { averages, summarizeDays } from "@/src/domain/insights";
+import useSettings from "@/src/hooks/useSettings";
+import { openDay } from "@/src/lib/dayNav";
+import { getDayRange } from "@/src/services/store";
+import HistoryTabs from "@/src/components/HistoryTabs";
+import Icon from "@/src/components/ui/Icon";
 import styles from "./HistoryPage.module.css";
+
+const STATUS = { on: "On target", over: "Over", under: "Under" };
+const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
+
+const monthOf = (key) => key.slice(0, 7);
+function shiftMonth(month, n) {
+  const d = parseKey(`${month}-01`);
+  d.setMonth(d.getMonth() + n);
+  return monthOf(dateKey(d));
+}
+const lastDay = (month) => addDays(`${shiftMonth(month, 1)}-01`, -1);
 
 export default function HistoryPage() {
   const { user } = useAuth();
-  const [days, setDays] = useState([]);
-  const [goal, setGoal] = useState(2000);
-  const [loading, setLoading] = useState(true);
+  const router = useRouter();
+  const settings = useSettings(user);
+  const today = dateKey();
+  const [month, setMonth] = useState(() => monthOf(today));
+  const [data, setData] = useState({}); // month -> range
 
   useEffect(() => {
     if (!user) return;
-    const today = new Date();
-    const start = new Date(today);
-    start.setDate(start.getDate() - 13);
-    const load = (cache) =>
-      Promise.all([
-        getUserSettings(user.uid, { cache }),
-        getDayRange(user.uid, dateKey(start), dateKey(today), { cache }),
-      ]);
-
-    const show = ([settings, rangeData]) => {
-      setGoal(settings.calorieGoal || 2000);
-
-      const daysList = Object.entries(rangeData)
-        .map(([date, entries]) => {
-          const totals = entries.reduce(
-            (acc, e) => ({
-              calories: acc.calories + (e.calories || 0),
-              protein: acc.protein + (e.protein || 0),
-              carbs: acc.carbs + (e.carbs || 0),
-              fat: acc.fat + (e.fat || 0),
-            }),
-            { calories: 0, protein: 0, carbs: 0, fat: 0 },
-          );
-          return { date, entries: entries.length, ...totals };
-        })
-        .sort((a, b) => b.date.localeCompare(a.date));
-
-      setDays(daysList);
-      setLoading(false);
-    };
-
-    // Paint from the on-device cache first (see firestoreService), then
-    // revalidate from the server.
-    let serverLoaded = false;
-    load(true).then(([settings, rangeData]) => {
-      if (!serverLoaded && settings && rangeData) show([settings, rangeData]);
-    });
-    load(false)
-      .then((result) => {
-        serverLoaded = true;
-        show(result);
+    let live = true, fresh = false;
+    const put = (r) => live && r && setData((prev) => ({ ...prev, [month]: r }));
+    getDayRange(user.uid, `${month}-01`, lastDay(month), { cache: true }).then((r) => !fresh && put(r)).catch(() => {});
+    getDayRange(user.uid, `${month}-01`, lastDay(month))
+      .then((r) => {
+        fresh = true;
+        put(r);
       })
       .catch((err) => {
-        console.warn("Failed to load history:", err);
-        setLoading(false);
+        console.warn("Couldn't load history:", err);
+        if (live) setData((prev) => (prev[month] ? prev : { ...prev, [month]: {} }));
       });
-  }, [user]);
+    return () => {
+      live = false;
+    };
+  }, [user, month]);
 
-  const formatDate = (dateStr) => {
-    const d = new Date(dateStr + "T12:00:00");
-    const today = dateKey();
-    const yesterday = dateKey(new Date(Date.now() - 86400000));
-
-    if (dateStr === today) return "Today";
-    if (dateStr === yesterday) return "Yesterday";
-
-    return d.toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-    });
-  };
-
-  if (loading) {
-    // Static header text is rendered directly (no data needed → zero mismatch),
-    // and the skeleton reserves the week chart card (otherwise it pops in and
-    // pushes the day rows down) plus day rows, using the real .chartCard/.chart
-    // and .dayGroup/.dayRow classes so heights match the loaded content.
-    return (
-      <div className="page container fade-in">
-        <div className={styles.header}>
-          <h1 className="page-title">History</h1>
-          <p className="page-subtitle">Last 7 days</p>
-        </div>
-        <div className={styles.chartCard}>
-          <div className={styles.chart}>
-            <div className="skeleton" style={{ width: "100%", height: "100%", borderRadius: 8 }} />
-          </div>
-          <div className="skeleton" style={{ width: 140, height: 14, marginTop: 14 }} />
-        </div>
-        <div className={styles.dayGroup}>
-          {[0, 1, 2, 3, 4].map((i) => (
-            <div key={i} className={styles.dayRow}>
-              <div>
-                <div className="skeleton" style={{ width: 90, height: 16, marginBottom: 6 }} />
-                <div className="skeleton" style={{ width: 130, height: 12 }} />
-              </div>
-              <div className="skeleton" style={{ width: 54, height: 18 }} />
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  const week = days.slice(0, 7).reverse();
-  const weekMax = Math.max(goal, ...week.map((d) => d.calories), 1);
-  const onTargetDays = week.filter((d) => d.entries > 0 && d.calories <= goal).length;
-  const loggedDays = week.filter((d) => d.entries > 0);
-  const weekAvg = loggedDays.length
-    ? Math.round(loggedDays.reduce((s, d) => s + d.calories, 0) / loggedDays.length)
-    : 0;
+  const range = data[month];
+  const goal = settings?.calorieGoal || 2000;
+  const days = useMemo(() => (range ? summarizeDays(range, goal) : []), [range, goal]);
+  const avg = averages(days);
+  const logged = days.filter((d) => d.count > 0).reverse();
+  const blanks = (parseKey(`${month}-01`).getDay() + 6) % 7;
+  const label = parseKey(`${month}-01`).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+  const cells = Array.from({ length: Number(lastDay(month).slice(8)) }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`);
+  const byDate = new Map(days.map((d) => [d.date, d]));
 
   return (
     <div className="page container fade-in">
-      <div className={styles.header}>
-        <h1 className="page-title">History</h1>
-        <p className="page-subtitle">Last 7 days</p>
-      </div>
+      <h1 className="page-title" style={{ paddingTop: 16 }}>History</h1>
+      <HistoryTabs active="calendar" />
 
-      {week.length > 0 && (
-        <div className={styles.chartCard}>
-          <div className={styles.chart}>
-            {week.map((d) => {
-              const h = d.entries === 0 ? 6 : Math.max(Math.round((d.calories / weekMax) * 100), 8);
-              const color =
-                d.entries === 0
-                  ? "var(--bg-highest)"
-                  : d.calories > goal
-                    ? "var(--accent-streak)"
-                    : d.calories >= goal * 0.85
-                      ? "var(--accent)"
-                      : "#9DE0C0";
-              const initial = new Date(d.date + "T12:00:00").toLocaleDateString("en-US", {
-                weekday: "narrow",
-              });
-              return (
-                <div key={d.date} className={styles.barCol}>
-                  <div className={styles.bar} style={{ height: `${h}%`, background: color }} />
-                  <span className={styles.barDay}>{initial}</span>
-                </div>
-              );
-            })}
-          </div>
-          <div className={styles.chartLegend}>
-            <span className={styles.legendDot} />
-            <span className={styles.legendText}>
-              {weekAvg ? `Avg ${weekAvg.toLocaleString()} kcal · ` : ""}
-              {onTargetDays} of {week.length} days on target
-            </span>
-          </div>
+      <section className={styles.card}>
+        <div className={styles.monthRow}>
+          <button type="button" className="icon-btn" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">
+            <Icon name="left" size={18} />
+          </button>
+          <h2 className={styles.month} aria-live="polite">{label}</h2>
+          <button type="button" className="icon-btn" disabled={month === monthOf(today)} onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Next month">
+            <Icon name="right" size={18} />
+          </button>
         </div>
+
+        <div className={styles.grid} aria-hidden="true">
+          {WEEKDAYS.map((d, i) => (
+            <span key={i} className={styles.weekday}>{d}</span>
+          ))}
+        </div>
+        <div className={styles.grid}>
+          {Array.from({ length: blanks }, (_, i) => <span key={`b${i}`} />)}
+          {cells.map((d) => {
+            const s = byDate.get(d);
+            const status = s?.status || "empty";
+            return (
+              <button
+                key={d}
+                type="button"
+                disabled={d > today}
+                className={`${styles.cell} ${styles[status]} ${d === today ? styles.today : ""}`}
+                onClick={() => openDay(router, d)}
+                aria-label={`${shortDate(d)}, ${s?.count ? `${s.calories} kilocalories, ${STATUS[status].toLowerCase()}` : "nothing logged"}`}
+              >
+                {Number(d.slice(8))}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className={styles.legend}>
+          <span><i className={styles.under} />Under</span>
+          <span><i className={styles.on} />On target</span>
+          <span><i className={styles.over} />Over</span>
+        </div>
+      </section>
+
+      {range && logged.length > 0 && (
+        <dl className={styles.stats}>
+          <div><dt>Average</dt><dd>{avg.calories.toLocaleString("en-IN")}<small> kcal</small></dd></div>
+          <div><dt>On target</dt><dd>{avg.onTarget}<small> of {avg.loggedDays} days</small></dd></div>
+          <div><dt>Protein</dt><dd>{avg.protein}<small> g a day</small></dd></div>
+        </dl>
       )}
 
-      {(() => {
-        const logged = days.filter((d) => d.entries > 0);
-        if (logged.length === 0) {
-          return (
-            <div className="empty-state">
-              <p className="empty-state-text">No history yet — start logging meals.</p>
-            </div>
-          );
-        }
-        return (
-          <div className={styles.dayGroup}>
-            {logged.map((day, i) => {
-              const isOver = day.calories > goal;
-              const onTarget = !isOver && day.calories >= goal * 0.9;
-              const status = isOver ? "over" : onTarget ? "on target" : "under";
-              const color = isOver
-                ? "var(--accent-streak)"
-                : onTarget
-                  ? "var(--accent)"
-                  : "var(--text-primary)";
-              return (
-                <div
-                  key={day.date}
-                  className={styles.dayRow}
-                  style={{ borderBottom: i === logged.length - 1 ? "none" : "1px solid var(--border-divider)" }}
-                >
-                  <div>
-                    <div className={styles.dayLabel}>{formatDate(day.date)}</div>
-                    <div className={styles.dayMeals}>
-                      {day.entries} {day.entries === 1 ? "item" : "items"} · {status}
-                    </div>
-                  </div>
-                  <div className={styles.dayKcal} style={{ color }}>
-                    {Math.round(day.calories).toLocaleString()}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        );
-      })()}
+      {!range ? (
+        <div className="skeleton" style={{ height: 240, borderRadius: 26 }} />
+      ) : logged.length === 0 ? (
+        <div className="empty-state">
+          <p className="empty-state-text">Nothing logged in {label}. Tap any day to add to it.</p>
+        </div>
+      ) : (
+        <ul className={styles.list}>
+          {logged.map((d) => (
+            <li key={d.date}>
+              <button type="button" className={styles.row} onClick={() => openDay(router, d.date)}>
+                <span className={styles.rowMain}>
+                  <span className={styles.rowDay}>{d.date >= addDays(today, -1) ? relativeDay(d.date) : shortDate(d.date)}</span>
+                  <span className={styles.rowMeta}>P {Math.round(d.protein)} C {Math.round(d.carbs)} F {Math.round(d.fat)}</span>
+                </span>
+                <span className={styles.rowSide}>
+                  <span className={styles.rowKcal}>{d.calories.toLocaleString("en-IN")}</span>
+                  <span className={`${styles.tag} ${styles[`tag_${d.status}`]}`}>{STATUS[d.status]}</span>
+                </span>
+                <Icon name="right" size={15} width={2.4} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

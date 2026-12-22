@@ -2,170 +2,122 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 20px;
-}
-
-/* Form */
-.formCard {
-  margin-bottom: 20px;
-}
-
-.formTitle {
-  font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--text-primary);
+  padding-top: 16px;
   margin-bottom: 16px;
 }
 
-.formGrid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.fieldFull {
-  grid-column: 1 / -1;
-}
-
-.fieldHalf {
-  display: flex;
-  flex-direction: column;
-}
-
-/* Search */
-.searchBar {
+.new {
   display: flex;
   align-items: center;
-  gap: 10px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  border-radius: 16px;
-  padding: 13px 16px;
-  box-shadow: var(--shadow-sm);
-  margin-bottom: 14px;
-}
-
-.searchInput {
-  flex: 1;
-  background: transparent;
-  border: none;
-  outline: none;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 16px;
   font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary);
-  font-family: inherit;
+  font-weight: 700;
+  color: #fff;
+  background: var(--accent-strong);
+  border-radius: var(--radius-pill);
 }
 
-.searchInput::placeholder {
-  color: var(--text-secondary);
-}
-
-/* Grouped saved-foods card */
-.foodGroup {
+.list {
+  padding: 2px 18px;
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  padding: 6px 20px;
   box-shadow: var(--shadow-card);
 }
 
-.foodRow {
+.list li + li {
+  border-top: 1px solid var(--border-divider);
+}
+
+.row {
+  width: 100%;
   display: flex;
   align-items: center;
-  gap: 13px;
-  padding: 14px 0;
-}
-
-.foodTile {
-  width: 42px;
-  height: 42px;
-  border-radius: 13px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 17px;
-  font-weight: 800;
-  color: var(--text-primary);
-  flex-shrink: 0;
-}
-
-.foodAction {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: #f4f3ef;
-  color: var(--accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.foodDelete {
-  color: var(--danger);
-  background: var(--danger-dim);
-}
-
-/* List */
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.foodCard {
-  padding: 16px 20px !important;
-}
-
-.foodTop {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
   gap: 12px;
+  padding: 13px 0;
+  text-align: left;
 }
 
-.foodInfo {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.row > svg {
+  color: var(--text-tertiary);
+}
+
+.info {
+  flex: 1;
   min-width: 0;
 }
 
-.foodName {
+.name {
+  display: block;
   font-size: 15px;
-  font-weight: 500;
-  color: var(--text-primary);
+  font-weight: 800;
+  overflow-wrap: anywhere;
 }
 
-.foodMeta {
+.meta,
+.metaWrap {
+  display: block;
   font-size: 13px;
-  color: var(--text-tertiary);
-  font-variant-numeric: tabular-nums;
-  font-weight: 400;
-}
-
-.foodCals {
-  font-size: 17px;
   font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.meta {
   font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
-  flex-shrink: 0;
+}
+
+.kcal {
   font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
-.foodUnit {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--text-tertiary);
-  margin-left: 2px;
+.field {
+  display: block;
 }
 
-.foodActions {
+.field > span:first-child {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.per {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  align-items: end;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 10px;
+}
+
+.grid > :first-child {
+  grid-column: 1 / -1;
+}
+
+.actions {
   display: flex;
-  gap: 4px;
-  margin-top: 8px;
+  gap: 10px;
+}
+
+.delete {
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--danger);
+  background: var(--danger-dim);
+  border-radius: var(--radius-md);
 }

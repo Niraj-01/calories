@@ -1,0 +1,70 @@
+.strip {
+  display: flex;
+  align-items: center;
+  margin: 0 -10px 16px;
+}
+
+.days {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.arrow {
+  width: 28px;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+
+.arrow:disabled {
+  opacity: 0.25;
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 0;
+  border-radius: 16px;
+}
+
+.day:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.active {
+  background: var(--bg-elevated);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+.letter {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.active .letter {
+  color: var(--text-primary);
+}
+
+.ring {
+  position: relative;
+  width: 34px;
+  height: 34px;
+}
+
+.num {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

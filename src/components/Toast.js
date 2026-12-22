@@ -1,42 +1,44 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import styles from "./Toast.module.css";
 
 /**
- * useToast — tiny, dependency-free toast for surfacing optimistic-update
- * rollbacks (and the occasional success). Returns:
- *   - showToast(message, type?)  // type: "error" (default) | "success"
- *   - toastNode                  // render this once in the page's JSX
- *
- * It auto-dismisses, and is portaled to <body> so it floats above page content
- * and the bottom nav regardless of where it's rendered.
+ * showToast(message, "success" | "error", { label, onClick }?)
+ * Render toastNode once in the page. A toast with an action stays up longer, so
+ * there's time to reach Undo.
  */
 export function useToast() {
-  const [toast, setToast] = useState(null); // { id, message, type }
+  const [toast, setToast] = useState(null);
 
-  const showToast = useCallback((message, type = "error") => {
-    setToast({ id: Date.now(), message, type });
+  const showToast = useCallback((message, type = "error", action = null) => {
+    setToast({ id: Date.now() + Math.random(), message, type, action });
   }, []);
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3500);
+    const t = setTimeout(() => setToast(null), toast.action ? 6000 : 3500);
     return () => clearTimeout(t);
   }, [toast]);
 
   const toastNode =
     typeof document !== "undefined" && toast
       ? createPortal(
-          <div
-            key={toast.id}
-            className={`${styles.toast} ${styles[toast.type] || styles.error}`}
-            role="status"
-            aria-live="polite"
-            onClick={() => setToast(null)}
-          >
-            {toast.message}
+          <div key={toast.id} className={`${styles.toast} ${styles[toast.type]}`} role={toast.type === "error" ? "alert" : "status"}>
+            <span>{toast.message}</span>
+            {toast.action && (
+              <button
+                type="button"
+                className={styles.action}
+                onClick={() => {
+                  toast.action.onClick();
+                  setToast(null);
+                }}
+              >
+                {toast.action.label}
+              </button>
+            )}
           </div>,
           document.body,
         )

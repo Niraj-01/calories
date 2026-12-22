@@ -1,24 +1,33 @@
 {
   "name": "calories",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint .",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"tests/unit/*.test.js\"",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
-    "firebase": "^12.10.0",
-    "firebase-admin": "^14.1.0",
-    "html5-qrcode": "^2.3.8",
-    "next": "16.1.6",
-    "react": "19.2.3",
-    "react-dom": "19.2.3",
-    "recharts": "^3.8.0"
+    "firebase": "^12.19.0",
+    "firebase-admin": "^14.7.0",
+    "html5-qrcode": "^2.3.9",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
     "eslint": "^9",
-    "eslint-config-next": "16.1.6"
+    "eslint-config-next": "^16.5.3"
+  },
+  "engines": {
+    "node": ">=22.7"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "^1.13.6"
   }
 }

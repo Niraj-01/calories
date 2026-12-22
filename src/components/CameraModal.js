@@ -1,408 +1,246 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { scaleMacros } from "@/src/services/foodDataService";
+import { useAuth } from "@/src/context/AuthContext";
+import useBarcode, { makeBarcodeReader } from "@/src/hooks/useBarcode";
+import { lookupBarcode } from "@/src/services/foodIndex";
+import { analyzePhoto, shrinkImage } from "@/src/services/mealService";
+import MealConfirmCard from "@/src/components/MealConfirmCard";
+import Icon from "@/src/components/ui/Icon";
 import styles from "./CameraModal.module.css";
 
-function mealLabelFor(meal) {
-  if (!meal) return "diary";
-  return meal.charAt(0).toUpperCase() + meal.slice(1);
-}
-
-export default function CameraModal({ meal, onAdd, onClose }) {
-  const [mounted, setMounted] = useState(false);
-  const [visible, setVisible] = useState(false);
-  const [preview, setPreview] = useState(null);
-  const [imageBase64, setImageBase64] = useState(null);
-  const [analysis, setAnalysis] = useState(null);
-  const [foodName, setFoodName] = useState("");
-  const [baseGrams, setBaseGrams] = useState(100);
-  const [qty, setQty] = useState(1);
-  const [loading, setLoading] = useState(false);
+/**
+ * One camera for both jobs. While the preview runs it watches for a product
+ * barcode; the shutter sends a photo to the AI.
+ *   onLog(items, meal)  log the foods found in a photo
+ *   onProduct(food)     a scanned product, on to choosing a portion
+ */
+export default function CameraModal({ meal, onLog, onProduct, onClose }) {
+  const { user } = useAuth();
+  const [stage, setStage] = useState("live"); // live | busy | result
+  const [busyText, setBusyText] = useState("");
   const [error, setError] = useState(null);
-  const [cameraReady, setCameraReady] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [items, setItems] = useState(null);
+  const [ready, setReady] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [code, setCode] = useState("");
+  const video = useRef(null);
+  const stream = useRef(null);
+  const file = useRef(null);
+  const root = useRef(null);
 
-  const fileInputRef = useRef(null);
-  const videoRef = useRef(null);
-  const streamRef = useRef(null);
-
-  const detected = !!analysis;
-
-  useEffect(() => {
-    setMounted(true);
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => setVisible(true));
-    });
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = "";
-    };
+  const stop = useCallback(() => {
+    stream.current?.getTracks().forEach((t) => t.stop());
+    stream.current = null;
+    setReady(false);
   }, []);
 
-  // Live rear-camera preview. Falls back silently to the decorative
-  // backdrop + native file capture when getUserMedia is unavailable.
   useEffect(() => {
-    let cancelled = false;
-    async function startCamera() {
-      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia)
-        return;
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" } },
-          audio: false,
-        });
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
+    if (stage !== "live") return;
+    let live = true;
+    navigator.mediaDevices
+      ?.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false })
+      .then((s) => {
+        if (!live) {
+          s.getTracks().forEach((t) => t.stop());
           return;
         }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-        }
-        setCameraReady(true);
-      } catch {
-        setCameraReady(false);
-      }
-    }
-    startCamera();
+        stream.current = s;
+        if (video.current) video.current.srcObject = s;
+        setReady(true);
+      })
+      .catch(() => {}); // no camera or no permission: the gallery button still works
     return () => {
-      cancelled = true;
-      stopCamera();
+      live = false;
+      stop();
+    };
+  }, [stage, stop]);
+
+  useEffect(() => {
+    const returnTo = document.activeElement;
+    document.body.style.overflow = "hidden";
+    root.current?.focus();
+    return () => {
+      document.body.style.overflow = "";
+      returnTo?.focus?.({ preventScroll: true });
     };
   }, []);
 
-  const stopCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-  };
-
-  const handleClose = () => {
-    setVisible(false);
-    stopCamera();
-    setTimeout(onClose, 320);
-  };
-
-  const ingestImage = (dataUrl) => {
-    const base64 = typeof dataUrl === "string" ? dataUrl.split(",")[1] : "";
-    setPreview(dataUrl);
-    setImageBase64(base64);
-    return base64;
-  };
-
-  const handleImageChange = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      ingestImage(reader.result);
-      runAnalysis(reader.result);
-    };
-    reader.readAsDataURL(file);
-  };
-
-  // Grab a frame from the live video and analyze it.
-  const captureFrame = () => {
-    const video = videoRef.current;
-    if (!cameraReady || !video || !video.videoWidth) {
-      fileInputRef.current?.click();
-      return;
-    }
-    const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
-    ingestImage(dataUrl);
-    runAnalysis(dataUrl);
-  };
-
-  // Background-job flow: the POST returns a jobId in ~10ms while the slow Gemini
-  // call runs out of band; we then poll for the result. The job is idempotent
-  // (id = hash of the image), so a retry of the same photo never re-runs the
-  // model — it just returns the cached result.
-  const callServerAnalysis = async (b64, mime) => {
-    const parseJobResponse = async (res) => {
-      const textBody = await res.text();
-      let data;
+  const onBarcode = useCallback(
+    async (value) => {
+      navigator.vibrate?.(40);
+      setBusyText("Looking up that barcode");
+      setStage("busy");
+      setError(null);
       try {
-        data = JSON.parse(textBody);
-      } catch {
-        if (textBody?.trim().startsWith("<"))
-          throw new Error("Server API unavailable (HTML response)");
-        throw new Error("Unexpected response from analysis API");
+        const food = await lookupBarcode(value);
+        if (food) {
+          onProduct(food);
+          return;
+        }
+        setError(`Barcode ${value} isn't in Open Food Facts. Take a photo of the food instead.`);
+      } catch (err) {
+        setError(err.message);
       }
-      return data;
-    };
-
-    // Enqueue (or join an in-flight / completed job).
-    const res = await fetch("/api/analyze-food/jobs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ imageBase64: b64, mimeType: mime }),
-    });
-    const job = await parseJobResponse(res);
-    if (!res.ok && res.status !== 202)
-      throw new Error(job?.error || "Analysis failed");
-    if (job.status === "done") return job.result;
-    if (job.status === "error") throw new Error(job.error || "Analysis failed");
-
-    // Poll until the deferred work reaches a terminal state.
-    const deadline = Date.now() + 45000;
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 1200));
-      const pollRes = await fetch(`/api/analyze-food/jobs/${job.jobId}`);
-      const status = await parseJobResponse(pollRes);
-      if (status.status === "done") return status.result;
-      if (status.status === "error")
-        throw new Error(status.error || "Analysis failed");
-    }
-    throw new Error("Analysis timed out — please try again.");
-  };
-
-  const runAnalysis = async (dataUrl) => {
-    const source = dataUrl || preview;
-    const b64 = imageBase64 || (typeof source === "string" ? source.split(",")[1] : "");
-    if (!b64) {
-      setError("Please capture a photo first");
-      return;
-    }
-    const mime = source?.split(";")[0]?.split(":")[1] || "image/jpeg";
-
-    setLoading(true);
-    setError(null);
-    stopCamera();
-    try {
-      const result = await callServerAnalysis(b64, mime);
-      setAnalysis(result);
-      setFoodName(result.name || "Food");
-      setBaseGrams(Number(result.estimatedGrams) || 100);
-      setQty(1);
-    } catch (err) {
-      const msg = err.message || "Analysis failed";
-      setError(
-        msg === "Failed to fetch"
-          ? "Network error — check your connection and try again."
-          : msg,
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const per100g = useMemo(() => {
-    if (!analysis) return null;
-    const grams = analysis.estimatedGrams || 100;
-    const factor = grams / 100;
-    return {
-      calories: Math.round((analysis.calories || 0) / factor),
-      protein: Math.round((analysis.protein || 0) / factor),
-      carbs: Math.round((analysis.carbs || 0) / factor),
-      fat: Math.round((analysis.fat || 0) / factor),
-      fiber: Math.round((analysis.fiber || 0) / factor),
-    };
-  }, [analysis]);
-
-  const servingGrams = baseGrams * qty;
-  const scaledMacros = useMemo(
-    () => (per100g ? scaleMacros(per100g, servingGrams || 0) : null),
-    [per100g, servingGrams],
+      setStage("live");
+    },
+    [onProduct],
   );
 
-  const handleRetake = () => {
-    setAnalysis(null);
-    setPreview(null);
-    setImageBase64(null);
+  // Pause detection while an error is up, or the same unknown barcode would
+  // fire again on the next frame.
+  useBarcode(video, stage === "live" && ready && !error && !typing, onBarcode);
+
+  const analyze = async (source) => {
     setError(null);
-    setCameraReady(false);
-    // restart the camera
-    if (navigator.mediaDevices?.getUserMedia) {
-      navigator.mediaDevices
-        .getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false })
-        .then((stream) => {
-          streamRef.current = stream;
-          if (videoRef.current) videoRef.current.srcObject = stream;
-          setCameraReady(true);
-        })
-        .catch(() => setCameraReady(false));
+    setBusyText("Working out what's on the plate");
+    setStage("busy");
+    try {
+      const canvas = await shrinkImage(source);
+      setPreview(canvas.toDataURL("image/jpeg", 0.7));
+      if (source instanceof Blob) {
+        // A photo from the gallery might be of a barcode.
+        const read = await makeBarcodeReader().catch(() => null);
+        const found = await read?.(canvas).catch(() => null);
+        read?.dispose?.();
+        if (found && /^\d{6,14}$/.test(found)) {
+          setPreview(null);
+          await onBarcode(found);
+          return;
+        }
+      }
+      setItems(await analyzePhoto(user, canvas));
+      setStage("result");
+    } catch (err) {
+      setPreview(null);
+      setError(err.message || "Couldn't read that photo. Try another.");
+      setStage("live");
     }
   };
 
-  const handleLog = () => {
-    if (!per100g) return;
-    onAdd({
-      name: foodName?.trim() || "Food",
-      per_100g: per100g,
-      servingAmount: servingGrams,
-      servingUnit: "g",
-      source: "ai",
-      defaultAmount: servingGrams,
-      defaultUnit: "g",
-      calories: scaledMacros?.calories,
-      protein: scaledMacros?.protein,
-      carbs: scaledMacros?.carbs,
-      fat: scaledMacros?.fat,
-      fiber: scaledMacros?.fiber,
-    });
-    handleClose();
+  const shoot = () => (ready && video.current?.videoWidth ? analyze(video.current) : file.current?.click());
+
+  const log = async (list, toMeal) => {
+    try {
+      await onLog(list, toMeal);
+      onClose();
+    } catch {
+      // Today showed the error; the card stays open for a retry.
+    }
   };
 
-  if (!mounted) return null;
-
   return createPortal(
-    <div className={`${styles.scanner} ${visible ? styles.scannerVisible : ""}`}>
-      {/* camera feed / backdrop */}
-      <video
-        ref={videoRef}
-        className={`${styles.video} ${cameraReady && !detected ? styles.videoOn : ""}`}
-        autoPlay
-        playsInline
-        muted
-      />
-      <div className={styles.cameraBg} />
+    <div
+      ref={root}
+      className={styles.scanner}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Scan food"
+      tabIndex={-1}
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+    >
+      <video ref={video} className={`${styles.video} ${ready && stage === "live" ? styles.videoOn : ""}`} autoPlay playsInline muted />
+      {preview && (
+        // A data: URL of the user's own photo; next/image has nothing to optimise.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={preview} alt="" className={styles.still} />
+      )}
       <div className={styles.vignette} />
 
-      {/* top bar */}
-      <div className={styles.topBar}>
-        <button className={styles.roundBtn} onClick={handleClose} aria-label="Close scanner">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
-        </button>
-        <div className={styles.topTitle}>Scan</div>
-        <div className={styles.roundBtn} aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2L4.5 13H11l-1 9 8.5-11H12z" /></svg>
+      <button type="button" className={styles.close} onClick={onClose} aria-label="Close camera">
+        <Icon name="close" size={20} width={2.4} />
+      </button>
+
+      {stage !== "result" && (
+        <div className={`${styles.reticle} ${stage === "busy" ? styles.busy : ""}`} aria-hidden="true">
+          <span className={styles.tl} />
+          <span className={styles.tr} />
+          <span className={styles.bl} />
+          <span className={styles.br} />
         </div>
+      )}
+
+      <div className={styles.status} role="status">
+        {stage === "busy" && (
+          <span className={styles.pill}>
+            <span className={styles.spin} />
+            {busyText}
+          </span>
+        )}
       </div>
 
-      {/* auto-detect badge */}
-      <div className={styles.autoBadge}>
-        <span className={styles.dot} />
-        <span className={styles.autoLabel}>Auto-detect</span>
-        <span className={styles.autoKind}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 11h1v2H3zM6 11h1v2H6zM9 10h1.4v4H9zM12.4 11h1v2h-1zM15.4 10h1.4v4h-1.4zM19 11h1v2h-1z" /></svg>
-          Food &amp; barcode
-        </span>
-      </div>
-
-      {/* reticle */}
-      <div className={styles.reticle}>
-        <span className={`${styles.corner} ${styles.tl}`} />
-        <span className={`${styles.corner} ${styles.tr}`} />
-        <span className={`${styles.corner} ${styles.bl}`} />
-        <span className={`${styles.corner} ${styles.br}`} />
-        <div className={styles.barHint}>
-          {[3, 2, 4, 2, 3, 5, 2, 3].map((w, i) => (
-            <span key={i} style={{ width: w }} />
-          ))}
-        </div>
-        {!detected && <div className={styles.scanline} />}
-      </div>
-
-      {/* scanning helper text + controls */}
-      {!detected && !loading && (
-        <>
-          <div className={styles.hint}>
-            Point at your meal or a barcode —<br />Calo figures out which automatically
-          </div>
-          <div className={styles.controls}>
-            <button
-              className={styles.sideBtn}
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="Choose from library"
+      {stage === "live" && (
+        <div className={styles.bottom}>
+          {error ? (
+            <div className={styles.error} role="alert">
+              <span>{error}</span>
+              <button type="button" onClick={() => setError(null)}>OK</button>
+            </div>
+          ) : (
+            <p className={styles.hint}>
+              {ready ? "Photograph your plate, or hold a barcode in the frame" : "Choose a photo of your plate or a barcode"}
+            </p>
+          )}
+          {typing ? (
+            <form
+              className={styles.manual}
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (/^\d{6,14}$/.test(code)) {
+                  setTyping(false);
+                  onBarcode(code);
+                }
+              }}
             >
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="4" /><circle cx="8.5" cy="9" r="1.6" /><path d="M21 16l-5-5L5 21" /></svg>
-            </button>
-            <button className={styles.shutter} onClick={captureFrame} aria-label="Capture">
-              <span className={styles.shutterInner} />
-            </button>
-            <button className={styles.sideBtn} aria-label="Options" type="button">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
-            </button>
-          </div>
-        </>
-      )}
-
-      {loading && (
-        <div className={styles.analyzing}>
-          <span className={styles.dot} />
-          Analyzing your meal…
+              <input
+                autoFocus
+                inputMode="numeric"
+                placeholder="Barcode number"
+                aria-label="Barcode number"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 14))}
+              />
+              <button disabled={!/^\d{6,14}$/.test(code)}>Look up</button>
+            </form>
+          ) : (
+            <div className={styles.controls}>
+              <button type="button" className={styles.side} onClick={() => file.current?.click()} aria-label="Choose from gallery">
+                <Icon name="image" size={24} />
+              </button>
+              <button type="button" className={styles.shutter} onClick={shoot} aria-label={ready ? "Take photo" : "Choose photo"}>
+                <span />
+              </button>
+              <button type="button" className={styles.side} onClick={() => setTyping(true)} aria-label="Type a barcode">
+                <Icon name="barcode" size={24} />
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {error && !detected && <div className={styles.errorToast}>{error}</div>}
-
-      {/* detected result sheet */}
-      {detected && (
+      {stage === "result" && (
         <div className={styles.sheet}>
-          <div className={styles.grabber} />
-          <div className={styles.detectedTag}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="#16B26A"><path d="M12 2l2.6 5.6 6 .8-4.4 4.1 1.1 6L12 15.6 6.3 18.5l1.1-6L3 8.4l6-.8z" /></svg>
-            Detected via photo
-          </div>
-          <div className={styles.detRow}>
-            <input
-              className={styles.detName}
-              value={foodName}
-              onChange={(e) => setFoodName(e.target.value)}
-              aria-label="Food name"
-            />
-            <div className={styles.stepper}>
-              <button
-                className={styles.stepMinus}
-                onClick={() => setQty((q) => Math.max(1, q - 1))}
-                aria-label="Decrease quantity"
-              >
-                −
-              </button>
-              <span className={styles.stepVal}>{qty}</span>
-              <button
-                className={styles.stepPlus}
-                onClick={() => setQty((q) => q + 1)}
-                aria-label="Increase quantity"
-              >
-                +
-              </button>
-            </div>
-          </div>
-
-          <div className={styles.macroGrid}>
-            <div className={styles.macroCell}>
-              <div className={styles.macroVal}>{scaledMacros?.calories ?? 0}</div>
-              <div className={styles.macroKey}>KCAL</div>
-            </div>
-            <div className={styles.macroCell}>
-              <div className={styles.macroVal} style={{ color: "var(--accent-protein)" }}>{scaledMacros?.protein ?? 0}g</div>
-              <div className={styles.macroKey}>PROTEIN</div>
-            </div>
-            <div className={styles.macroCell}>
-              <div className={styles.macroVal} style={{ color: "var(--accent-carbs)" }}>{scaledMacros?.carbs ?? 0}g</div>
-              <div className={styles.macroKey}>CARBS</div>
-            </div>
-            <div className={styles.macroCell}>
-              <div className={styles.macroVal} style={{ color: "var(--accent-fat)" }}>{scaledMacros?.fat ?? 0}g</div>
-              <div className={styles.macroKey}>FAT</div>
-            </div>
-          </div>
-
-          {error && <div className={styles.sheetError}>{error}</div>}
-
-          <div className={styles.sheetActions}>
-            <button className={styles.retake} onClick={handleRetake}>Retake</button>
-            <button className={styles.confirm} onClick={handleLog}>
-              Add to {mealLabelFor(meal)}
-            </button>
-          </div>
+          <h2 className={styles.sheetTitle}>Here&apos;s what I see</h2>
+          <p className={styles.sheetText}>Portions from a photo are a guess. Fix any that look off.</p>
+          <MealConfirmCard items={items} meal={meal} onLog={log} />
+          <button type="button" className={styles.retake} onClick={() => { setItems(null); setPreview(null); setStage("live"); }}>
+            Take another photo
+          </button>
         </div>
       )}
 
       <input
+        ref={file}
         type="file"
         accept="image/*"
-        capture="environment"
-        ref={fileInputRef}
-        className={styles.fileInput}
-        onChange={handleImageChange}
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = ""; // so picking the same photo again still fires
+          if (f) analyze(f);
+        }}
       />
     </div>,
     document.body,

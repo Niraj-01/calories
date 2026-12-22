@@ -1,360 +1,232 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/src/context/AuthContext";
+import { num, sumMacros } from "@/src/domain/nutrition";
 import {
-  getMyFoods,
-  addMyFood,
-  updateMyFood,
-  deleteMyFood,
-} from "@/src/services/firestoreService";
+  addMyFood, addSavedMeal, deleteMyFood, deleteSavedMeal, getMyFoods, getSavedMeals, updateMyFood,
+} from "@/src/services/store";
+import Icon from "@/src/components/ui/Icon";
+import Sheet from "@/src/components/ui/Sheet";
 import { useToast } from "@/src/components/Toast";
 import styles from "./MyFoodsPage.module.css";
 
-const tempId = () => `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+const BLANK = { name: "", calories: "", protein: "", carbs: "", fat: "", fiber: "", defaultAmount: "1", defaultUnit: "serving" };
+const UNITS = ["serving", "g", "ml", "oz"];
+const MACRO_FIELDS = [["calories", "Calories"], ["protein", "Protein (g)"], ["carbs", "Carbs (g)"], ["fat", "Fat (g)"], ["fiber", "Fibre (g)"]];
+const byName = (a, b) => a.name.localeCompare(b.name);
+const tempId = () => `temp-${Math.random().toString(36).slice(2, 9)}`;
 
-const emptyForm = {
-  name: "",
-  calories: "",
-  protein: "",
-  carbs: "",
-  fat: "",
-  defaultAmount: "100",
-  defaultUnit: "g",
-};
+function FoodSheet({ food, onSave, onDelete, onClose }) {
+  const [form, setForm] = useState(() => (food ? { ...BLANK, ...Object.fromEntries(Object.keys(BLANK).map((k) => [k, String(food[k] ?? BLANK[k])])) } : BLANK));
+  const name = useRef(null);
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const valid = form.name.trim() && num(form.calories) > 0 && num(form.defaultAmount) > 0;
+
+  return (
+    <Sheet
+      title={food ? "Edit food" : "New food"}
+      onClose={onClose}
+      initialFocus={food ? undefined : name}
+      footer={(close) => (
+        <div className={styles.actions}>
+          {food && (
+            <button type="button" className={styles.delete} onClick={() => { onDelete(); close(); }} aria-label={`Delete ${food.name}`}>
+              <Icon name="trash" />
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary btn-full"
+            disabled={!valid}
+            onClick={() => {
+              onSave({
+                name: form.name.trim(),
+                ...Object.fromEntries(MACRO_FIELDS.map(([k]) => [k, num(form[k])])),
+                defaultAmount: num(form.defaultAmount),
+                defaultUnit: form.defaultUnit,
+              });
+              close();
+            }}
+          >
+            {food ? "Save changes" : "Add food"}
+          </button>
+        </div>
+      )}
+    >
+      <label className={styles.field}>
+        <span>Name</span>
+        <input ref={name} className="input" value={form.name} maxLength={80} onChange={set("name")} placeholder="Mum's besan chilla" />
+      </label>
+      {/* The amount comes first because every number below is for that amount. */}
+      <div className={styles.per}>
+        <label className={styles.field}>
+          <span>These numbers are for</span>
+          <input className="input" type="number" inputMode="decimal" min="0" step="any" value={form.defaultAmount} onChange={set("defaultAmount")} />
+        </label>
+        <label className={styles.field}>
+          <span className="sr-only">Unit</span>
+          <select className="input" value={form.defaultUnit} onChange={set("defaultUnit")}>
+            {UNITS.map((u) => <option key={u}>{u}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className={styles.grid}>
+        {MACRO_FIELDS.map(([k, label]) => (
+          <label key={k} className={styles.field}>
+            <span>{label}</span>
+            <input className="input" type="number" inputMode="decimal" min="0" step="any" placeholder="0" value={form[k] === "0" ? "" : form[k]} onChange={set(k)} />
+          </label>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
 
 export default function MyFoodsPage() {
   const { user } = useAuth();
-  const [foods, setFoods] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState({ ...emptyForm });
-  const [query, setQuery] = useState("");
+  const [tab, setTab] = useState("foods");
+  const [foods, setFoods] = useState(null);
+  const [meals, setMeals] = useState(null);
+  const [editing, setEditing] = useState(null); // null | "new" | food
   const { showToast, toastNode } = useToast();
 
   useEffect(() => {
     if (!user) return;
-    // Paint from the on-device cache first (see firestoreService), then
-    // revalidate from the server.
-    let serverLoaded = false;
-    getMyFoods(user.uid, { cache: true }).then((cached) => {
-      if (serverLoaded || !cached?.length) return;
-      setFoods(cached);
-      setLoading(false);
-    });
-    getMyFoods(user.uid)
-      .then((data) => {
-        serverLoaded = true;
-        setFoods(data);
-      })
-      .catch((err) => console.warn("Failed to load foods:", err))
-      .finally(() => setLoading(false));
+    let live = true;
+    const load = (get, set) => {
+      let fresh = false;
+      get(user.uid, { cache: true }).then((v) => live && !fresh && v?.length && set(v)).catch(() => {});
+      get(user.uid)
+        .then((v) => {
+          fresh = true;
+          if (live) set(v);
+        })
+        .catch((err) => {
+          console.warn("Couldn't load:", err);
+          if (live) set((prev) => prev || []);
+        });
+    };
+    load(getMyFoods, setFoods);
+    load(getSavedMeals, setMeals);
+    return () => {
+      live = false;
+    };
   }, [user]);
 
-  const handleFormChange = (field, value) => {
-    setForm((prev) => ({ ...prev, [field]: value }));
-  };
-
-  const resetForm = () => {
-    setForm({ ...emptyForm });
-    setEditingId(null);
-    setShowForm(false);
-  };
-
-  const handleSave = async () => {
-    if (!form.name || !form.calories) return;
-    const foodData = {
-      name: form.name,
-      calories: parseFloat(form.calories) || 0,
-      protein: parseFloat(form.protein) || 0,
-      carbs: parseFloat(form.carbs) || 0,
-      fat: parseFloat(form.fat) || 0,
-      defaultAmount: parseFloat(form.defaultAmount) || 100,
-      defaultUnit: form.defaultUnit || "g",
-    };
-
-    if (editingId) {
-      // Optimistic edit: apply instantly, snapshot to revert on failure.
-      const id = editingId;
-      let snapshot;
-      setFoods((prev) => {
-        snapshot = prev;
-        return prev.map((f) => (f.id === id ? { ...f, ...foodData } : f));
-      });
-      resetForm();
-      try {
-        await updateMyFood(user.uid, id, foodData);
-      } catch (err) {
-        console.warn("Failed to update food:", err);
-        if (snapshot) setFoods(snapshot);
-        showToast(`Couldn't update "${foodData.name}" — reverted.`);
-      }
-    } else {
-      // Optimistic add: show the row immediately, reconcile the id after save.
-      const tid = tempId();
-      setFoods((prev) => [...prev, { id: tid, ...foodData, pending: true }]);
-      resetForm();
-      try {
-        const id = await addMyFood(user.uid, foodData);
-        setFoods((prev) =>
-          prev.map((f) => (f.id === tid ? { id, ...foodData } : f)),
-        );
-      } catch (err) {
-        console.warn("Failed to save food:", err);
-        setFoods((prev) => prev.filter((f) => f.id !== tid));
-        showToast(`Couldn't save "${foodData.name}" — removed.`);
-      }
-    }
-  };
-
-  const handleEdit = (food) => {
-    setForm({
-      name: food.name,
-      calories: String(food.calories),
-      protein: String(food.protein),
-      carbs: String(food.carbs),
-      fat: String(food.fat),
-      defaultAmount: String(food.defaultAmount || 100),
-      defaultUnit: food.defaultUnit || "g",
-    });
-    setEditingId(food.id);
-    setShowForm(true);
-  };
-
-  const handleDelete = async (id) => {
-    // Optimistic removal; snapshot to restore exact list/order on failure.
-    let snapshot;
-    setFoods((prev) => {
-      snapshot = prev;
-      return prev.filter((f) => f.id !== id);
-    });
-    if (String(id).startsWith("temp-")) return;
+  const save = async (data) => {
+    const old = editing === "new" ? null : editing;
+    const id = old?.id || tempId();
+    setFoods((prev) => [...prev.filter((f) => f.id !== id), { ...old, id, ...data }].sort(byName));
     try {
-      await deleteMyFood(user.uid, id);
+      if (old) await updateMyFood(user.uid, id, data);
+      else {
+        const real = await addMyFood(user.uid, data);
+        setFoods((prev) => prev.map((f) => (f.id === id ? { ...f, id: real } : f)));
+      }
     } catch (err) {
-      console.warn("Failed to delete food:", err);
-      if (snapshot) setFoods(snapshot);
-      showToast("Couldn't delete food — restored.");
+      console.warn("Couldn't save food:", err);
+      setFoods((prev) => [...prev.filter((f) => f.id !== id), ...(old ? [old] : [])].sort(byName));
+      showToast(`Couldn't save ${data.name}.`);
     }
   };
 
-  if (loading) {
-    // Render the static header (title + subtitle) directly so it doesn't shrink
-    // when content arrives, and reserve the search bar (otherwise it pops in
-    // above the list once foods load and pushes everything down).
-    return (
-      <div className="page container fade-in">
-        <div className={styles.header}>
-          <div>
-            <h1 className="page-title">My Foods</h1>
-            <p className="page-subtitle">Saved &amp; frequent</p>
-          </div>
-          <div className="skeleton" style={{ width: 72, height: 32, borderRadius: 999 }} />
-        </div>
-        <div className={styles.searchBar}>
-          <div className="skeleton" style={{ width: "100%", height: 20 }} />
-        </div>
-        <div className={styles.list}>
-          {[1, 2, 3].map((i) => (
-            <div key={i} className={`card ${styles.foodCard}`}>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <div className="skeleton" style={{ width: 120, height: 18 }} />
-                <div className="skeleton" style={{ width: 50, height: 18 }} />
-              </div>
-              <div
-                className="skeleton"
-                style={{ width: 200, height: 14, marginTop: 8 }}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
+  // Shared by both lists: gone at once, undo for a few seconds, back if refused.
+  const removeFrom = async (item, set, del, add) => {
+    set((prev) => prev.filter((x) => x.id !== item.id));
+    const putBack = (x) => set((prev) => [...prev, x].sort(byName));
+    try {
+      await del(user.uid, item.id);
+      showToast(`Deleted ${item.name}`, "success", {
+        label: "Undo",
+        onClick: async () => {
+          const { id: _old, createdAt: _at, ...data } = item;
+          try {
+            putBack({ ...data, id: await add(user.uid, data) });
+          } catch {
+            showToast("Couldn't restore that.");
+          }
+        },
+      });
+    } catch (err) {
+      console.warn("Couldn't delete:", err);
+      putBack(item);
+      showToast(`Couldn't delete ${item.name}.`);
+    }
+  };
+
+  const list = tab === "foods" ? foods : meals;
 
   return (
     <div className="page container fade-in">
-      <div className={styles.header}>
-        <div>
-          <h1 className="page-title">My Foods</h1>
-          <p className="page-subtitle">Saved &amp; frequent</p>
-        </div>
-        <button
-          className="btn btn-sm btn-secondary"
-          onClick={() => {
-            if (showForm) resetForm();
-            else setShowForm(true);
-          }}
-        >
-          {showForm ? "Cancel" : "+ New"}
-        </button>
+      <header className={styles.header}>
+        <h1 className="page-title">Foods</h1>
+        {tab === "foods" && (
+          <button type="button" className={styles.new} onClick={() => setEditing("new")}>
+            <Icon name="plus" size={16} width={2.6} />New food
+          </button>
+        )}
+      </header>
+
+      <div className="segmented" role="tablist" aria-label="Library" style={{ marginBottom: 14 }}>
+        <button type="button" role="tab" aria-selected={tab === "foods"} onClick={() => setTab("foods")}>My foods</button>
+        <button type="button" role="tab" aria-selected={tab === "meals"} onClick={() => setTab("meals")}>Saved meals</button>
       </div>
 
-      {/* Add / Edit form */}
-      {showForm && (
-        <div className={`card ${styles.formCard}`}>
-          <h3 className={styles.formTitle}>
-            {editingId ? "Edit Food" : "Add Food"}
-          </h3>
-          <div className={styles.formGrid}>
-            <div className={styles.fieldFull}>
-              <label className="label">Name</label>
-              <input
-                className="input"
-                type="text"
-                placeholder="e.g. Greek Yogurt"
-                value={form.name}
-                onChange={(e) => handleFormChange("name", e.target.value)}
-              />
-            </div>
-            <div className={styles.fieldHalf}>
-              <label className="label">Calories</label>
-              <input
-                className="input"
-                type="number"
-                placeholder="0"
-                value={form.calories}
-                onChange={(e) => handleFormChange("calories", e.target.value)}
-              />
-            </div>
-            <div className={styles.fieldHalf}>
-              <label className="label">Protein (g)</label>
-              <input
-                className="input"
-                type="number"
-                placeholder="0"
-                value={form.protein}
-                onChange={(e) => handleFormChange("protein", e.target.value)}
-              />
-            </div>
-            <div className={styles.fieldHalf}>
-              <label className="label">Carbs (g)</label>
-              <input
-                className="input"
-                type="number"
-                placeholder="0"
-                value={form.carbs}
-                onChange={(e) => handleFormChange("carbs", e.target.value)}
-              />
-            </div>
-            <div className={styles.fieldHalf}>
-              <label className="label">Fat (g)</label>
-              <input
-                className="input"
-                type="number"
-                placeholder="0"
-                value={form.fat}
-                onChange={(e) => handleFormChange("fat", e.target.value)}
-              />
-            </div>
-            <div className={styles.fieldHalf}>
-              <label className="label">Default Amount</label>
-              <input
-                className="input"
-                type="number"
-                placeholder="100"
-                value={form.defaultAmount}
-                onChange={(e) =>
-                  handleFormChange("defaultAmount", e.target.value)
-                }
-              />
-            </div>
-            <div className={styles.fieldHalf}>
-              <label className="label">Unit</label>
-              <select
-                className="input"
-                value={form.defaultUnit}
-                onChange={(e) =>
-                  handleFormChange("defaultUnit", e.target.value)
-                }
-              >
-                <option value="g">g</option>
-                <option value="ml">ml</option>
-                <option value="oz">oz</option>
-                <option value="serving">serving</option>
-              </select>
-            </div>
-          </div>
-          <button
-            className="btn btn-primary btn-full"
-            disabled={!form.name || !form.calories}
-            onClick={handleSave}
-          >
-            {editingId ? "Update" : "Save"}
-          </button>
-        </div>
-      )}
-
-      {/* Search */}
-      {foods.length > 0 && (
-        <div className={styles.searchBar}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></svg>
-          <input
-            className={styles.searchInput}
-            type="text"
-            placeholder="Search your foods"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-      )}
-
-      {/* Foods list */}
-      {foods.length === 0 && !showForm && (
+      {!list ? (
+        <div className="skeleton" style={{ height: 220, borderRadius: 26 }} aria-busy="true" />
+      ) : !list.length ? (
         <div className="empty-state">
-          <p className="empty-state-icon">★</p>
           <p className="empty-state-text">
-            Create custom foods you eat often
-            <br />
-            for quick logging.
+            {tab === "foods"
+              ? "Add the things only you eat: home recipes, your mess thali, a protein shake. They show up first when you search."
+              : "Log a meal you eat often, open it on Today and tap “Save as a meal”. After that it's one tap to log."}
           </p>
+          {tab === "foods" && (
+            <button type="button" className="btn btn-primary" style={{ marginTop: 16 }} onClick={() => setEditing("new")}>Add your first food</button>
+          )}
         </div>
+      ) : (
+        <ul className={styles.list}>
+          {tab === "foods" &&
+            foods.map((f) => (
+              <li key={f.id}>
+                <button type="button" className={styles.row} onClick={() => setEditing(f)} disabled={String(f.id).startsWith("temp-")}>
+                  <span className={styles.info}>
+                    <span className={styles.name}>{f.name}</span>
+                    <span className={styles.meta}>
+                      {f.defaultAmount || 100} {f.defaultUnit || "g"}, P {Math.round(f.protein || 0)} C {Math.round(f.carbs || 0)} F {Math.round(f.fat || 0)}
+                    </span>
+                  </span>
+                  <span className={styles.kcal}>{Math.round(f.calories)}</span>
+                  <Icon name="right" size={15} width={2.4} />
+                </button>
+              </li>
+            ))}
+          {tab === "meals" &&
+            meals.map((m) => (
+              <li key={m.id} className={styles.row}>
+                <span className={styles.info}>
+                  <span className={styles.name}>{m.name}</span>
+                  <span className={styles.metaWrap}>{m.items.map((i) => i.name).join(", ")}</span>
+                </span>
+                <span className={styles.kcal}>{sumMacros(m.items).calories}</span>
+                <button type="button" className="icon-btn" onClick={() => removeFrom(m, setMeals, deleteSavedMeal, addSavedMeal)} aria-label={`Delete ${m.name}`}>
+                  <Icon name="trash" size={17} />
+                </button>
+              </li>
+            ))}
+        </ul>
       )}
 
-      {(() => {
-        const TINTS = ["#EAF8F1", "#FBF1DA", "#FFF1E8", "#E4EEFB", "#F7E4E9"];
-        const filtered = foods.filter((f) =>
-          f.name.toLowerCase().includes(query.trim().toLowerCase()),
-        );
-        if (filtered.length === 0) return null;
-        return (
-          <div className={styles.foodGroup}>
-            {filtered.map((food, i) => (
-              <div
-                key={food.id}
-                className={styles.foodRow}
-                style={{ borderBottom: i === filtered.length - 1 ? "none" : "1px solid var(--border-divider)" }}
-              >
-                <div className={styles.foodTile} style={{ background: TINTS[i % TINTS.length] }}>
-                  {food.name.charAt(0).toUpperCase()}
-                </div>
-                <div className={styles.foodInfo}>
-                  <div className={styles.foodName}>{food.name}</div>
-                  <div className={styles.foodMeta}>
-                    {Math.round(food.defaultAmount || 100)} {food.defaultUnit || "g"} · P{Math.round(food.protein)} C{Math.round(food.carbs)} F{Math.round(food.fat)}
-                  </div>
-                </div>
-                <div className={styles.foodCals}>{Math.round(food.calories)}</div>
-                <button
-                  className={styles.foodAction}
-                  onClick={() => handleEdit(food)}
-                  aria-label={`Edit ${food.name}`}
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
-                </button>
-                <button
-                  className={`${styles.foodAction} ${styles.foodDelete}`}
-                  onClick={() => handleDelete(food.id)}
-                  aria-label={`Delete ${food.name}`}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
-                </button>
-              </div>
-            ))}
-          </div>
-        );
-      })()}
+      {editing && (
+        <FoodSheet
+          food={editing === "new" ? null : editing}
+          onSave={save}
+          onDelete={() => removeFrom(editing, setFoods, deleteMyFood, addMyFood)}
+          onClose={() => setEditing(null)}
+        />
+      )}
       {toastNode}
     </div>
   );

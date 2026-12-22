@@ -1,81 +1,92 @@
-.card {
-  border-bottom: 1px solid var(--border-divider);
-}
-
-.card:last-child {
-  border-bottom: none;
+.card + .card {
+  border-top: 1px solid var(--border-divider);
 }
 
 .row {
   display: flex;
   align-items: center;
-  gap: 13px;
-  padding: 15px 0;
+  gap: 12px;
+  padding: 14px 0;
 }
 
 .main {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 13px;
-  background: none;
-  border: none;
-  cursor: pointer;
-  min-width: 0;
   text-align: left;
-  color: inherit;
 }
 
 .iconTile {
   width: 42px;
   height: 42px;
-  border-radius: 13px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  border-radius: 13px;
+}
+
+.breakfast {
+  color: #C98500;
+  background: rgba(240, 165, 0, 0.13);
+}
+
+.lunch {
+  color: #E3622A;
+  background: rgba(255, 122, 61, 0.13);
+}
+
+.snacks {
+  color: #12965A;
+  background: rgba(22, 178, 106, 0.13);
+}
+
+.dinner {
+  color: #5F6FF2;
+  background: rgba(107, 123, 255, 0.14);
 }
 
 .nameBlock {
   flex: 1;
   min-width: 0;
+  display: block;
 }
 
 .mealName {
+  display: block;
   font-size: 15.5px;
   font-weight: 800;
-  color: var(--text-primary);
 }
 
 .mealSub {
-  font-size: 12.5px;
-  color: var(--text-secondary);
+  display: block;
+  font-size: 13px;
   font-weight: 600;
-  white-space: nowrap;
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .kcal {
   font-family: var(--font-display);
+  font-size: 17px;
   font-weight: 700;
-  font-size: 16px;
   font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
 }
 
 .addBtn {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: #f4f3ef;
+  width: 38px;
+  height: 38px;
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  color: var(--accent);
-  border: none;
   flex-shrink: 0;
+  border-radius: 50%;
+  color: var(--accent-text);
+  background: var(--bg-highest);
   transition: transform 0.15s ease;
 }
 
@@ -83,23 +94,50 @@
   transform: scale(0.9);
 }
 
-/* expanded entries */
+.copy,
+.save {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-text);
+}
+
+.copy {
+  margin: -6px 0 14px 55px;
+  padding: 4px 0;
+}
+
+.save {
+  margin-left: 55px;
+  padding: 12px 0;
+}
+
 .panel {
-  overflow: hidden;
-  max-height: 0;
-  transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  padding-bottom: 6px;
+  animation: open 0.22s var(--ease-smooth);
 }
 
-.panel.open {
-  max-height: 420px;
+@keyframes open {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
 }
 
-.itemRow {
+.item {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 11px 0 11px 55px;
+  padding: 10px 0 10px 55px;
+  text-align: left;
   border-top: 1px solid var(--border-divider);
+}
+
+.item:disabled {
+  opacity: 0.6;
 }
 
 .itemInfo {
@@ -110,35 +148,24 @@
 .itemName {
   display: block;
   font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-weight: 700;
 }
 
 .itemMeta {
   display: block;
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--text-secondary);
-  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .itemCals {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
-  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
 }
 
-.deleteBtn {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--danger-dim);
-  color: var(--danger);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  cursor: pointer;
+.chev {
+  color: var(--text-tertiary);
   flex-shrink: 0;
 }

@@ -16,7 +16,7 @@
   right: 0;
   bottom: 0;
   height: 92px;
-  background: linear-gradient(180deg, rgba(246, 245, 241, 0), var(--bg-base) 42%);
+  background: linear-gradient(180deg, transparent, var(--bg-base) 42%);
 }
 
 .bar {
@@ -25,10 +25,10 @@
   right: 16px;
   bottom: calc(24px + var(--safe-bottom));
   height: 66px;
-  background: rgba(255, 255, 255, 0.86);
+  background: var(--bg-nav);
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
-  border: 1px solid rgba(11, 11, 12, 0.05);
+  border: 1px solid var(--border-subtle);
   border-radius: 26px;
   box-shadow: var(--shadow-ambient);
   display: flex;
@@ -48,14 +48,16 @@
   align-items: center;
   gap: 4px;
   cursor: pointer;
-  color: #b6b4ac;
+  height: 100%;
+  justify-content: center;
+  color: var(--text-secondary);
   text-decoration: none;
   transition: color 0.2s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
 .tab.active {
-  color: var(--text-primary);
+  color: var(--accent-text);
 }
 
 .icon {
@@ -65,7 +67,7 @@
 }
 
 .label {
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 700;
 }
 
@@ -77,6 +79,7 @@
   width: 64px;
   height: 64px;
   border-radius: 22px;
+  color: #fff;
   background: var(--accent-grad);
   display: flex;
   align-items: center;
@@ -90,4 +93,9 @@
 
 .fab:active {
   transform: translateX(-50%) scale(0.93);
+}
+
+/* Onboarding owns the whole screen; the nav would sit on its button. */
+:global(body:has([data-fullscreen])) .nav {
+  display: none;
 }

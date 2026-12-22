@@ -1,433 +1,312 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useAuth } from "@/src/context/AuthContext";
-import {
-  getUserSettings,
-  setUserSettings,
-  getDayRange,
-  dateKey,
-} from "@/src/services/firestoreService";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useAuth } from "@/src/context/AuthContext";
+import { addDays, dateKey } from "@/src/domain/dates";
+import { logToCsv } from "@/src/domain/exportCsv";
+import { ACTIVITY, calorieFloor, calorieTarget, serializeSettings } from "@/src/domain/goals";
+import { applyChange, SPLIT_OPTIONS } from "@/src/domain/settingsChange";
+import { MACROS, num } from "@/src/domain/nutrition";
+import useSettings from "@/src/hooks/useSettings";
+import { getDayRange, saveSettings } from "@/src/services/store";
+import Icon from "@/src/components/ui/Icon";
+import Sheet from "@/src/components/ui/Sheet";
+import { useToast } from "@/src/components/Toast";
 import styles from "./SettingsPage.module.css";
 
-// Mifflin-St Jeor Equation
-function calcBMR(weight, height, age, gender) {
-  if (!weight || !height || !age) return null;
-  const base = 10 * weight + 6.25 * height - 5 * age;
-  return gender === "female" ? base - 161 : base + 5;
+const GOALS = [["lose", "Lose"], ["maintain", "Maintain"], ["gain", "Gain"]];
+const DIETS = [["any", "Everything"], ["egg", "Veg + egg"], ["veg", "Veg"]];
+const THEMES = [["system", "Auto"], ["light", "Light"], ["dark", "Dark"]];
+const NAMES = { protein: "Protein", carbs: "Carbs", fat: "Fat" };
+
+const LIMITS = { age: [13, 100], height: [100, 230], weight: [25, 300], calorieGoal: [800, 8000] };
+const outside = (k, v) => v !== null && v !== "" && (Number(v) < LIMITS[k][0] || Number(v) > LIMITS[k][1]);
+
+function Segmented({ label, options, value, onChange }) {
+  return (
+    <div className="segmented" role="group" aria-label={label}>
+      {options.map(([k, text]) => (
+        <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)}>{text}</button>
+      ))}
+    </div>
+  );
 }
 
-function calcTDEE(bmr, activity) {
-  return Math.round(bmr * (activity || 1.55));
+function NumberRow({ id, label, unit, value, onChange, error }) {
+  return (
+    <div className={styles.row}>
+      <label htmlFor={id}>{label}</label>
+      <span className={styles.field}>
+        <input id={id} type="number" inputMode="decimal" step="any" value={value ?? ""} placeholder="Not set" aria-invalid={!!error} aria-describedby={error ? `${id}-e` : undefined} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} />
+        {unit && <span>{unit}</span>}
+      </span>
+      {error && <p id={`${id}-e`} className={styles.fieldError}>{error}</p>}
+    </div>
+  );
 }
 
-function goalAdjust(tdee, goal) {
-  if (goal === "lose") return tdee - 500;
-  if (goal === "gain") return tdee + 400;
-  return tdee; // maintain
-}
-
-const ACTIVITY_OPTIONS = [
-  { value: 1.2, label: "Sedentary (desk job)" },
-  { value: 1.375, label: "Lightly active (1–3 days/wk)" },
-  { value: 1.55, label: "Moderately active (3–5 days/wk)" },
-  { value: 1.725, label: "Very active (6–7 days/wk)" },
-  { value: 1.9, label: "Extremely active (athlete)" },
-];
-
-const IN_TO_CM = 2.54;
-const LB_TO_KG = 0.45359237;
-
-function toNumber(value) {
-  const num = parseFloat(value);
-  return Number.isFinite(num) ? num : null;
-}
-
-function formatOneDecimal(value) {
-  if (value === null) return "";
-  const rounded = Math.round(value * 10) / 10;
-  return `${rounded}`;
+function DeleteSheet({ onDelete, onClose }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  return (
+    <Sheet title="Delete your account?" onClose={busy ? () => {} : onClose}>
+      <p className={styles.sheetText}>
+        This permanently removes your food log, custom foods, saved meals, chat history and sign-in. It can&apos;t be undone. Export your log first if you want a copy.
+      </p>
+      <label className="label" htmlFor="confirm-delete" style={{ textTransform: "none", letterSpacing: 0, marginTop: 16 }}>Type DELETE to confirm</label>
+      <input id="confirm-delete" className="input" autoCapitalize="characters" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} />
+      {error && <p className={styles.fieldError} role="alert">{error}</p>}
+      <button
+        type="button"
+        className={styles.danger}
+        disabled={text.trim().toUpperCase() !== "DELETE" || busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(await onDelete());
+          setBusy(false);
+        }}
+      >
+        {busy ? "Deleting…" : "Delete everything"}
+      </button>
+    </Sheet>
+  );
 }
 
 export default function SettingsPage() {
-  const { user, signOut } = useAuth();
+  const { user, signOut, signIn, startDemo, reauthenticate } = useAuth();
   const router = useRouter();
-  const [displayName, setDisplayName] = useState("");
-  const [calorieGoal, setCalorieGoal] = useState(2000);
-  const [age, setAge] = useState("");
-  const [gender, setGender] = useState("male");
-  const [heightValue, setHeightValue] = useState("");
-  const [heightUnit, setHeightUnit] = useState("cm");
-  const [weightValue, setWeightValue] = useState("");
-  const [weightUnit, setWeightUnit] = useState("kg");
-  const [activity, setActivity] = useState(1.55);
-  const [weightGoal, setWeightGoal] = useState("maintain");
-  const [loading, setLoading] = useState(true);
+  const fetched = useSettings(user);
+  const [savedCopy, setSavedCopy] = useState(null); // what's stored, once saved from here
+  const loaded = savedCopy || fetched;
+  const [draft, setDraft] = useState(null); // null until the user changes something
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [theme, setTheme] = useState("system");
+  const { showToast, toastNode } = useToast();
 
   useEffect(() => {
-    if (!user) return;
-    (async () => {
-      try {
-        // This is a form, so it loads once rather than repainting under the
-        // user's fingers: the on-device copy when there is one (kept current
-        // by this device's saves and by Today's server reads), else the server.
-        const s =
-          (await getUserSettings(user.uid, { cache: true })) ||
-          (await getUserSettings(user.uid));
-        setDisplayName(s.displayName || user.displayName || "");
-        setCalorieGoal(s.calorieGoal || 2000);
-        setAge(s.age || "");
-        setGender(s.gender || "male");
-        setHeightValue(s.height || "");
-        setHeightUnit("cm");
-        setWeightValue(s.weight || "");
-        setWeightUnit("kg");
-        setActivity(s.activityLevel || 1.55);
-        setWeightGoal(s.weightGoal || "maintain");
-      } catch (err) {
-        console.warn("Failed to load settings:", err);
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [user]);
-
-  const numericHeight = toNumber(heightValue);
-  const numericWeight = toNumber(weightValue);
-  const heightCm =
-    numericHeight === null
-      ? null
-      : heightUnit === "cm"
-        ? numericHeight
-        : numericHeight * IN_TO_CM;
-  const weightKg =
-    numericWeight === null
-      ? null
-      : weightUnit === "kg"
-        ? numericWeight
-        : numericWeight * LB_TO_KG;
-
-  // Auto-calculate calorie goal when profile fields change
-  useEffect(() => {
-    const bmr = calcBMR(weightKg, heightCm, parseInt(age), gender);
-    if (bmr) {
-      const tdee = calcTDEE(bmr, activity);
-      const adjusted = goalAdjust(tdee, weightGoal);
-      setCalorieGoal(adjusted);
-    }
-  }, [weightKg, heightCm, age, gender, activity, weightGoal]);
-
-  const handleHeightUnitChange = (nextUnit) => {
-    if (nextUnit === heightUnit) return;
-    const cmValue =
-      numericHeight === null
-        ? null
-        : heightUnit === "cm"
-          ? numericHeight
-          : numericHeight * IN_TO_CM;
-    setHeightUnit(nextUnit);
-    if (cmValue !== null) {
-      const nextValue = nextUnit === "cm" ? cmValue : cmValue / IN_TO_CM;
-      setHeightValue(formatOneDecimal(nextValue));
-    }
-  };
-
-  const handleWeightUnitChange = (nextUnit) => {
-    if (nextUnit === weightUnit) return;
-    const kgValue =
-      numericWeight === null
-        ? null
-        : weightUnit === "kg"
-          ? numericWeight
-          : numericWeight * LB_TO_KG;
-    setWeightUnit(nextUnit);
-    if (kgValue !== null) {
-      const nextValue = nextUnit === "kg" ? kgValue : kgValue / LB_TO_KG;
-      setWeightValue(formatOneDecimal(nextValue));
-    }
-  };
-
-  const handleSave = async () => {
-    if (!user) return;
-    setSaving(true);
-    setSaved(false);
     try {
-      await setUserSettings(user.uid, {
-        displayName,
-        calorieGoal: parseInt(calorieGoal) || 2000,
-        age: parseInt(age) || null,
-        gender,
-        height: heightCm || null,
-        weight: weightKg || null,
-        activityLevel: activity,
-        weightGoal,
-      });
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2500);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setTheme(localStorage.getItem("calo:theme") || "system");
+    } catch {}
+  }, []);
+
+  const s = draft || loaded;
+  const target = useMemo(() => (s ? calorieTarget(s) : null), [s]);
+
+  if (!s) {
+    return (
+      <div className="page container" aria-busy="true">
+        <h1 className="page-title" style={{ paddingTop: 16 }}>Settings</h1>
+        <div className="skeleton" style={{ height: 260, borderRadius: 26, marginTop: 20 }} />
+      </div>
+    );
+  }
+
+  const change = (patch) => setDraft((d) => applyChange(d || loaded, patch));
+  const errors = {
+    age: outside("age", s.age) && "Enter an age from 13 to 100.",
+    height: outside("height", s.height) && "Enter a height from 100 to 230 cm.",
+    weight: outside("weight", s.weight) && "Enter a weight from 25 to 300 kg.",
+    calorieGoal: (outside("calorieGoal", s.calorieGoal) || !s.calorieGoal) && "Enter a goal from 800 to 8,000 kcal.",
+  };
+  const invalid = Object.values(errors).some(Boolean);
+  const low = !errors.calorieGoal && s.goalMode === "custom" && s.calorieGoal < calorieFloor(s.gender);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await saveSettings(user.uid, serializeSettings(s));
+      setSavedCopy(s);
+      setDraft(null);
+      showToast("Settings saved", "success");
     } catch (err) {
-      console.warn("Failed to save settings:", err);
+      console.warn("Couldn't save settings:", err);
+      showToast("Couldn't save your settings. Try again.");
     } finally {
       setSaving(false);
     }
   };
 
-  const handleExportCSV = async () => {
-    if (!user) return;
+  const exportCsv = async () => {
     setExporting(true);
     try {
-      const today = new Date();
-      const start = new Date(today);
-      start.setMonth(start.getMonth() - 30);
-      const rangeData = await getDayRange(user.uid, dateKey(start), dateKey(today));
-
-      const rows = [["Date", "Meal", "Name", "Calories", "Protein (g)", "Carbs (g)", "Fat (g)", "Serving", "Unit"]];
-      Object.entries(rangeData)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .forEach(([date, entries]) => {
-          entries.forEach((e) => {
-            rows.push([
-              date,
-              e.meal || "",
-              `"${(e.name || "").replace(/"/g, '""')}"`,
-              e.calories || 0,
-              e.protein || 0,
-              e.carbs || 0,
-              e.fat || 0,
-              e.servingAmount || "",
-              e.servingUnit || "",
-            ]);
-          });
-        });
-
-      const csv = rows.map((r) => r.join(",")).join("\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `calories-export-last-30-months-${dateKey()}.csv`;
+      // A year at a time keeps each read a reasonable size.
+      const range = {};
+      let end = dateKey();
+      for (let i = 0; i < 3; i++) {
+        const start = addDays(end, -364);
+        Object.assign(range, await getDayRange(user.uid, start, end));
+        end = addDays(start, -1);
+      }
+      const url = URL.createObjectURL(new Blob([logToCsv(range)], { type: "text/csv;charset=utf-8" }));
+      const a = Object.assign(document.createElement("a"), { href: url, download: `calories-${dateKey()}.csv` });
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
       console.warn("Export failed:", err);
+      showToast("Couldn't export your log. Try again.");
     } finally {
       setExporting(false);
     }
   };
 
-  const handleSignOut = async () => {
+  const deleteAccount = async (retried = false) => {
     try {
-      await signOut();
-      router.replace("/");
+      const res = await fetch("/api/account", { method: "DELETE", headers: { Authorization: `Bearer ${await user.getIdToken(retried)}` } });
+      if (res.ok) {
+        await signOut();
+        router.replace("/");
+        return null;
+      }
+      const data = await res.json().catch(() => null);
+      if (data?.code === "reauth" && !retried) {
+        await reauthenticate();
+        return deleteAccount(true);
+      }
+      return data?.error || "Couldn't delete your account. Try again.";
     } catch (err) {
-      console.error("Manual sign out failed", err);
+      console.warn("Delete failed:", err);
+      return "Couldn't confirm it's you, so nothing was deleted.";
     }
   };
 
-  if (loading) {
-    return (
-      <div className={`page container fade-in ${styles.container}`}>
-        <div className="spinner" style={{ margin: "auto" }}></div>
-      </div>
-    );
-  }
-
-  const currentBMR = calcBMR(weightKg, heightCm, parseInt(age), gender);
-  const currentTDEE = currentBMR ? calcTDEE(currentBMR, activity) : null;
+  const leave = async () => {
+    await signOut();
+    router.replace("/");
+  };
 
   return (
-    <div className={`page fade-in ${styles.container}`}>
-      {/* Header Section */}
-      <header className={styles.header}>
-        <h1 className={styles.title}>
-          Profile &amp; <br />
-          Settings
-        </h1>
-        <div className={styles.profileInfo}>
-          <div className={styles.avatar}>
-            {(displayName || user?.email || "U")
-              .split(" ")
-              .map((w) => w[0])
-              .join("")
-              .toUpperCase()
-              .slice(0, 2)}
-          </div>
-          <input
-            type="text"
-            className={styles.nameInput}
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            placeholder="Your Name"
-          />
-        </div>
-      </header>
+    <div className="page container fade-in">
+      <h1 className="page-title" style={{ paddingTop: 16 }}>Settings</h1>
 
-      {/* Quick navigation */}
-      <section className={styles.frostedGlass}>
-        <button
-          type="button"
-          className={styles.navRow}
-          onClick={() => router.push("/dashboard")}
-        >
-          <span className={styles.navLeft}>
-            <span className={styles.navIcon}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" /></svg>
-            </span>
-            <span className={styles.navLabel}>Dashboard &amp; Insights</span>
-          </span>
-          <svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="#C7C5BD" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M1.5 1.5l5 5-5 5" /></svg>
-        </button>
+      <section className={styles.account}>
+        <span className={styles.avatar}>{(s.displayName || user.displayName || user.email || "U").charAt(0).toUpperCase()}</span>
+        <span className={styles.who}>
+          <input
+            aria-label="Your name"
+            placeholder={user.displayName || "Your name"}
+            maxLength={40}
+            value={s.displayName}
+            onChange={(e) => change({ displayName: e.target.value })}
+          />
+          <span>{user.isDemo ? "Demo account, saved in this browser" : user.email}</span>
+        </span>
       </section>
 
-      {/* Profile Data Form */}
-      <section className={styles.frostedGlass}>
-        <div className={styles.listRow}>
-          <label className={styles.rowLabel}>Age</label>
-          <input
-            className={styles.rowInput}
-            type="number"
-            placeholder="25"
-            value={age}
-            onChange={(e) => setAge(e.target.value)}
-          />
-        </div>
-        <div className={styles.listRow}>
-          <label className={styles.rowLabel}>Gender</label>
-          <select
-            className={styles.rowSelect}
-            value={gender}
-            onChange={(e) => setGender(e.target.value)}
-          >
-            <option value="male">Male</option>
-            <option value="female">Female</option>
-          </select>
-        </div>
-        <div className={styles.listRow}>
-          <label className={styles.rowLabel}>Height</label>
-          <div className={styles.rowInputGroup}>
-            <input
-              className={styles.rowInput}
-              type="number"
-              placeholder={heightUnit === "cm" ? "175" : "69"}
-              value={heightValue}
-              onChange={(e) => setHeightValue(e.target.value)}
-            />
-            <select
-              className={styles.rowUnitSelect}
-              value={heightUnit}
-              onChange={(e) => handleHeightUnitChange(e.target.value)}
-            >
-              <option value="cm">cm</option>
-              <option value="in">in</option>
-            </select>
-          </div>
-        </div>
-        <div className={styles.listRow}>
-          <label className={styles.rowLabel}>Weight</label>
-          <div className={styles.rowInputGroup}>
-            <input
-              className={styles.rowInput}
-              type="number"
-              placeholder={weightUnit === "kg" ? "70" : "154"}
-              value={weightValue}
-              onChange={(e) => setWeightValue(e.target.value)}
-            />
-            <select
-              className={styles.rowUnitSelect}
-              value={weightUnit}
-              onChange={(e) => handleWeightUnitChange(e.target.value)}
-            >
-              <option value="kg">kg</option>
-              <option value="lbs">lbs</option>
-            </select>
-          </div>
-        </div>
-        <div className={styles.listRow}>
-          <label className={styles.rowLabel}>Activity Level</label>
-          <select
-            className={styles.rowSelect}
-            value={activity}
-            onChange={(e) => setActivity(parseFloat(e.target.value))}
-          >
-            {ACTIVITY_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className={styles.listRow}>
-          <label className={styles.rowLabel}>Goal</label>
-          <select
-            className={styles.rowSelect}
-            value={weightGoal}
-            onChange={(e) => setWeightGoal(e.target.value)}
-          >
-            <option value="lose">Lose Weight</option>
-            <option value="maintain">Maintain Weight</option>
-            <option value="gain">Gain Weight</option>
-          </select>
-        </div>
-        <div className={styles.listRow}>
-          <label className={styles.rowLabel}>Daily Target</label>
-          <input
-            className={styles.rowInput}
-            type="number"
-            placeholder="2000"
-            value={calorieGoal}
-            onChange={(e) => setCalorieGoal(e.target.value)}
-          />
-        </div>
-      </section>
-
-      {/* BMR/TDEE Stat Card */}
-      {currentBMR && currentTDEE && (
-        <section className={styles.glowCard}>
-          <p className={styles.glowLabel}>BMR / TDEE*</p>
-          <div className={styles.glowStats}>
-            <span className={styles.glowStatValue}>
-              {Math.round(currentBMR).toLocaleString()} kcal
-            </span>
-            <span className={styles.glowStatValue}>
-              {Math.round(currentTDEE).toLocaleString()} kcal
-            </span>
-          </div>
-          <p className={styles.glowStatHint}>Daily Estimate</p>
-          <p className={styles.glowStatFootnote}>
-            * Basal Metabolic Rate / Total Daily Energy Expenditure
-          </p>
+      {user.isDemo && (
+        <section className={styles.card}>
+          <p className={styles.demoText}>Sign in to keep your own log, sync across devices and use the AI for photos and chat.</p>
+          <button type="button" className="btn btn-primary btn-full" onClick={async () => { const e = await signIn(); if (e) showToast(e); }}>
+            Sign in with Google
+          </button>
         </section>
       )}
 
-      {/* Actions */}
-      <section>
-        <button
-          className={styles.saveBtn}
-          onClick={handleSave}
-          disabled={saving}
-        >
-          {saved ? "✓ Saved" : saving ? "Saving..." : "Save Changes"}
-        </button>
-        <button
-          type="button"
-          className={styles.signOutBtn}
-          onClick={handleExportCSV}
-          disabled={exporting}
-          style={{ marginBottom: 8 }}
-        >
-          {exporting ? "Exporting..." : "Export Last 30 Months (CSV)"}
-        </button>
-        <button
-          type="button"
-          className={styles.signOutBtn}
-          onClick={handleSignOut}
-        >
-          Sign Out
-        </button>
+      <h2 className={styles.heading}>Your goal</h2>
+      <section className={styles.card}>
+        <Segmented label="Goal" options={GOALS} value={s.weightGoal} onChange={(weightGoal) => change({ weightGoal, goalMode: "auto" })} />
+        <NumberRow id="kcal" label="Calories a day" unit="kcal" value={s.calorieGoal || null} error={errors.calorieGoal} onChange={(v) => change({ calorieGoal: v || 0, goalMode: "custom" })} />
+        {s.goalMode === "auto" && target.bmr && (
+          <p className={styles.help}>
+            Your body burns about {target.tdee.toLocaleString("en-IN")} kcal a day ({target.bmr.toLocaleString("en-IN")} at rest).
+            {target.note ? ` ${target.note}` : ""}
+          </p>
+        )}
+        {s.goalMode === "auto" && !target.bmr && <p className={styles.help}>Add your age, height and weight below to calculate this.</p>}
+        {s.goalMode === "custom" && (
+          <p className={styles.help}>
+            You set this number.{" "}
+            {target.bmr && target.calories !== s.calorieGoal && (
+              <button type="button" onClick={() => change({ goalMode: "auto", macroSplit: s.macroSplit === "custom" ? "balanced" : s.macroSplit })}>
+                Use the calculated {target.calories.toLocaleString("en-IN")} kcal
+              </button>
+            )}
+          </p>
+        )}
+        {low && <p className={styles.warn} role="status">That&apos;s below what&apos;s advised without medical supervision. Please check with a doctor or dietitian.</p>}
       </section>
+
+      <h2 className={styles.heading}>Macros</h2>
+      <section className={styles.card}>
+        <div className={styles.splits} role="group" aria-label="Macro split">
+          {SPLIT_OPTIONS.map((o) => (
+            <button key={o.key} type="button" aria-pressed={s.macroSplit === o.key} onClick={() => change({ macroSplit: o.key })}>{o.label}</button>
+          ))}
+        </div>
+        <div className={styles.macros}>
+          {MACROS.map((k) => (
+            <label key={k}>
+              <span style={{ color: `var(--text-${k})` }}>{NAMES[k]}</span>
+              <span className={styles.macroField}>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  value={s.macros[k] || ""}
+                  readOnly={s.macroSplit !== "custom"}
+                  onChange={(e) => change({ macros: { ...s.macros, [k]: Math.min(num(e.target.value), 1200) } })}
+                />
+                g
+              </span>
+            </label>
+          ))}
+        </div>
+        {s.macroSplit === "custom" && <p className={styles.help}>Your calorie goal follows from these grams.</p>}
+      </section>
+
+      <h2 className={styles.heading}>About you</h2>
+      <section className={styles.card}>
+        <Segmented label="Sex, for the calorie formula" options={[["male", "Male"], ["female", "Female"]]} value={s.gender} onChange={(gender) => change({ gender })} />
+        <NumberRow id="age" label="Age" value={s.age} error={errors.age} onChange={(age) => change({ age })} />
+        <NumberRow id="height" label="Height" unit="cm" value={s.height} error={errors.height} onChange={(height) => change({ height })} />
+        <NumberRow id="weight" label="Weight" unit="kg" value={s.weight && Math.round(s.weight * 10) / 10} error={errors.weight} onChange={(weight) => change({ weight })} />
+        <div className={styles.row}>
+          <label htmlFor="activity">Activity</label>
+          <span className={styles.select}>
+            <select id="activity" value={s.activityLevel} onChange={(e) => change({ activityLevel: Number(e.target.value) })}>
+              {ACTIVITY.map((a) => <option key={a.value} value={a.value}>{a.title}: {a.desc.toLowerCase()}</option>)}
+            </select>
+            <Icon name="down" size={16} />
+          </span>
+        </div>
+      </section>
+
+      <h2 className={styles.heading}>Preferences</h2>
+      <section className={styles.card}>
+        <p className={styles.optLabel}>Suggest foods that are</p>
+        <Segmented label="Diet" options={DIETS} value={s.diet} onChange={(diet) => change({ diet })} />
+        <p className={styles.optLabel}>Appearance</p>
+        <Segmented label="Appearance" options={THEMES} value={theme} onChange={(t) => { setTheme(t); window.__setTheme?.(t); }} />
+      </section>
+
+      <h2 className={styles.heading}>Your data</h2>
+      <section className={`${styles.card} ${styles.links}`}>
+        <button type="button" onClick={exportCsv} disabled={exporting}>
+          {exporting ? "Preparing your file…" : "Export your log (CSV)"}<Icon name="download" size={18} />
+        </button>
+        <Link href="/privacy">Privacy policy<Icon name="right" size={16} /></Link>
+        {user.isDemo ? (
+          <button type="button" onClick={() => { startDemo(); router.push("/"); }}>Reset the demo<Icon name="right" size={16} /></button>
+        ) : (
+          <button type="button" className={styles.red} onClick={() => setDeleting(true)}>Delete account<Icon name="right" size={16} /></button>
+        )}
+      </section>
+
+      <button type="button" className={styles.signOut} onClick={leave}>{user.isDemo ? "Leave the demo" : "Sign out"}</button>
+
+      {draft && JSON.stringify(serializeSettings(draft)) !== JSON.stringify(serializeSettings(loaded)) && (
+        <div className={styles.saveBar}>
+          <button type="button" className="btn btn-secondary" onClick={() => setDraft(null)}>Discard</button>
+          <button type="button" className="btn btn-primary" disabled={saving || invalid} onClick={save}>{saving ? "Saving…" : "Save changes"}</button>
+        </div>
+      )}
+      {deleting && <DeleteSheet onDelete={() => deleteAccount()} onClose={() => setDeleting(false)} />}
+      {toastNode}
     </div>
   );
 }
